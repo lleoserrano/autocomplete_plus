@@ -1,0 +1,308 @@
+import 'dart:async';
+
+import 'package:autocomplete_plus/autocomplete_plus.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'editable_test_helpers.dart';
+
+/// Options that finish loading after the user accepted a value, dismissed the
+/// list or left the field.
+void main() {
+  const grey = TextStyle(color: Colors.grey);
+  final field = find.byType(TextFormField);
+  final list = find.byType(AutoCompletePlusOptions<String>);
+
+  late Map<String, Completer<Iterable<String>>> pending;
+  late List<String> calls;
+  late List<String> picked;
+
+  setUp(() {
+    pending = {};
+    calls = [];
+    picked = [];
+  });
+
+  Future<Iterable<String>> load(TextEditingValue value) {
+    calls.add(value.text);
+    return (pending[value.text] = Completer<Iterable<String>>()).future;
+  }
+
+  Future<void> complete(
+    WidgetTester tester,
+    String text,
+    List<String> options,
+  ) async {
+    pending[text]!.complete(options);
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> pump(
+    WidgetTester tester, {
+    required bool floating,
+    void Function(String option)? onSelected,
+  }) async {
+    void select(String option) {
+      picked.add(option);
+      onSelected?.call(option);
+    }
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: floating
+              ? AutoCompletePlus<String>.fadeAndFloating(
+                  optionsBuilder: load,
+                  fadeTextStyle: grey,
+                  onSelected: select,
+                )
+              : AutoCompletePlus<String>.fade(
+                  optionsBuilder: load,
+                  fadeTextStyle: grey,
+                  onSelected: select,
+                ),
+        ),
+      ),
+    );
+    await tester.pump();
+  }
+
+  Future<void> type(WidgetTester tester, String text) async {
+    await tester.enterText(field, text);
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> submit(WidgetTester tester) async {
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> blur(WidgetTester tester) async {
+    FocusManager.instance.primaryFocus!.unfocus();
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> refocus(WidgetTester tester) async {
+    await tester.showKeyboard(field);
+    await tester.pumpAndSettle();
+  }
+
+  /// Shows [options] for "a", then types "ap" and leaves it loading.
+  Future<void> typeWhileLoading(
+    WidgetTester tester, [
+    List<String> options = const ['apple', 'apricot'],
+  ]) async {
+    await type(tester, 'a');
+    await complete(tester, 'a', options);
+    await type(tester, 'ap');
+    expect(paintedRemainder(tester), 'ple');
+  }
+
+  for (final byTap in [false, true]) {
+    testWidgets('fadeAndFloating: late options change nothing after '
+        '${byTap ? 'a tap' : 'Enter'}', (tester) async {
+      await pump(tester, floating: true);
+      await typeWhileLoading(tester, ['apple']);
+      if (byTap) {
+        await tester.tap(
+          find.descendant(of: list, matching: find.text('apple')),
+        );
+        await tester.pumpAndSettle();
+      } else {
+        await submit(tester);
+        await refocus(tester);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+      }
+      expect(list, findsNothing);
+
+      await complete(tester, 'ap', ['applesauce']);
+      expect(editablePlainText(tester), 'apple');
+      expect(list, findsNothing);
+
+      await submit(tester);
+      await refocus(tester);
+      expect(editablePlainText(tester), 'apple');
+      expect(find.text('applesauce'), findsNothing);
+      expect(picked, ['apple']);
+
+      await type(tester, 'app');
+      await complete(tester, 'app', ['apple']);
+      expect(paintedRemainder(tester), 'le');
+    });
+  }
+
+  testWidgets('fade: accepting requests nothing and ignores late options', (
+    tester,
+  ) async {
+    await pump(tester, floating: false);
+    await typeWhileLoading(tester);
+    calls.clear();
+    await submit(tester);
+    await complete(tester, 'ap', ['applesauce']);
+    await refocus(tester);
+    expect(editablePlainText(tester), 'apple');
+    await submit(tester);
+    expect(picked, ['apple']);
+    expect(calls, isEmpty);
+
+    await type(tester, 'app');
+    await complete(tester, 'app', ['apple']);
+    expect(paintedRemainder(tester), 'le');
+  });
+
+  for (final wait in [true, false]) {
+    testWidgets('Escape keeps late options hidden until an arrow key'
+        '${wait ? '' : ', also within one frame'}', (tester) async {
+      await pump(tester, floating: true);
+      await typeWhileLoading(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      if (wait) {
+        await tester.pumpAndSettle();
+      }
+      await complete(tester, 'ap', ['apricot', 'apple']);
+      expect(list, findsNothing);
+      expect(hasPaintedRemainder(tester), isFalse);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      // The options that were held are the ones shown.
+      expect(tester.widget<AutoCompletePlusOptions<String>>(list).options, [
+        'apricot',
+        'apple',
+      ]);
+      expect(paintedRemainder(tester), 'ple');
+      await submit(tester);
+      expect(picked, ['apple']);
+    });
+  }
+
+  testWidgets('Escape before the first options keeps them hidden', (
+    tester,
+  ) async {
+    await pump(tester, floating: true);
+    await type(tester, 'ap');
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await complete(tester, 'ap', ['apple']);
+    expect(list, findsNothing);
+    expect(hasPaintedRemainder(tester), isFalse);
+    await submit(tester);
+    expect(picked, isEmpty);
+
+    await refocus(tester);
+    expect(list, findsOneWidget);
+    expect(paintedRemainder(tester), 'ple');
+  });
+
+  testWidgets('typing after Escape shows only the new options', (tester) async {
+    await pump(tester, floating: true);
+    await typeWhileLoading(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    await type(tester, 'app');
+    await complete(tester, 'ap', ['apricot']);
+    expect(list, findsNothing);
+    await complete(tester, 'app', ['apple']);
+    expect(list, findsOneWidget);
+    expect(paintedRemainder(tester), 'le');
+  });
+
+  testWidgets('Escape without a list still closes a dialog', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => showDialog<void>(
+              context: context,
+              builder: (_) => Dialog(
+                child: AutoCompletePlus<String>.fadeAndFloating(
+                  optionsBuilder: load,
+                  fadeTextStyle: grey,
+                ),
+              ),
+            ),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await type(tester, 'a');
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(field, findsNothing);
+    await complete(tester, 'a', ['apple']);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final floating in [false, true]) {
+    final name = floating ? 'fadeAndFloating' : 'fade';
+
+    testWidgets('$name: nothing is drawn without focus', (tester) async {
+      await pump(tester, floating: floating);
+      await typeWhileLoading(tester);
+      await blur(tester);
+      expect(editablePlainText(tester), 'ap');
+      await complete(tester, 'ap', ['apricot']);
+      expect(editablePlainText(tester), 'ap');
+      expect(list, findsNothing);
+
+      await refocus(tester);
+      expect(paintedRemainder(tester), 'ricot');
+      await submit(tester);
+      expect(editableController(tester).text, 'apricot');
+      expect(picked, ['apricot']);
+    });
+
+    testWidgets('$name: options come back after onSelected clears the field', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        floating: floating,
+        onSelected: (_) => editableController(tester).clear(),
+      );
+      await typeWhileLoading(tester);
+      await submit(tester);
+      await complete(tester, 'ap', ['applesauce']);
+      expect(editablePlainText(tester), isEmpty);
+      await refocus(tester);
+      // The first call comes from the field getting focus.
+      expect(calls, ['', 'a', 'ap', '']);
+      if (floating) {
+        await complete(tester, '', ['apple', 'banana']);
+        expect(tester.widget<AutoCompletePlusOptions<String>>(list).options, [
+          'apple',
+          'banana',
+        ]);
+      }
+      await type(tester, 'b');
+      await complete(tester, 'b', ['banana']);
+      expect(paintedRemainder(tester), 'anana');
+    });
+  }
+
+  testWidgets('a custom field with its own focus node still draws', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: AutoCompletePlus<String>.fade(
+            optionsBuilder: load,
+            fadeTextStyle: grey,
+            fieldViewBuilder: (_, controller, _, onSubmitted, _, _, _) =>
+                TextFormField(
+                  controller: controller,
+                  onFieldSubmitted: (_) => onSubmitted(),
+                ),
+          ),
+        ),
+      ),
+    );
+    await type(tester, 'a');
+    await complete(tester, 'a', ['apple']);
+    expect(paintedRemainder(tester), 'pple');
+  });
+}

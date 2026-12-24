@@ -12,13 +12,21 @@ class _FadeInlineEditingController<T extends Object>
   _FadeInlineEditingController({
     required this._fadeTextStyle,
     required this._displayStringForOption,
-  });
+    required this._focusNode,
+  }) {
+    _focusNode.addListener(_onFocusChange);
+  }
 
   TextStyle _fadeTextStyle;
   String Function(T) _displayStringForOption;
 
+  final FocusNode _focusNode;
+
   T? _suggestionOption;
   int _optionsCallSeq = 0;
+
+  /// Set while the user has dismissed the list; completes when it may reopen.
+  Completer<void>? _dismissal;
 
   String? _lastOptionsText;
 
@@ -31,7 +39,38 @@ class _FadeInlineEditingController<T extends Object>
       return null;
     }
     _lastOptionsText = typed;
+    _dismissal = null;
     return ++_optionsCallSeq;
+  }
+
+  /// Whether [generation] is the latest request, so its result still counts.
+  bool isCurrentOptionsCall(int generation) => generation == _optionsCallSeq;
+
+  /// While the user has dismissed the list, completes when it reopens.
+  Future<void>? get dismissal => _dismissal?.future;
+
+  /// Hides the suggestion and holds results that are still loading.
+  void dismissOptions() {
+    _dismissal ??= Completer<void>();
+    clearSuggestion();
+  }
+
+  /// Lets held results through, because the list is open again.
+  void resumeOptions() {
+    _dismissal?.complete();
+    _dismissal = null;
+  }
+
+  void _onFocusChange() {
+    if (_focusNode.hasFocus) {
+      resumeOptions();
+    }
+  }
+
+  @override
+  void dispose() {
+    _focusNode.removeListener(_onFocusChange);
+    super.dispose();
   }
 
   void updateAppearance({
@@ -49,9 +88,6 @@ class _FadeInlineEditingController<T extends Object>
       ? null
       : _displayStringForOption(_suggestionOption as T);
 
-  /// Whether [generation] is the latest request, so its result still counts.
-  bool isCurrentOptionsCall(int generation) => generation == _optionsCallSeq;
-
   void applyOptions(Iterable<T> options) {
     final T? next = options.isEmpty ? null : options.first;
     if (!identical(_suggestionOption, next) && (_suggestionOption != next)) {
@@ -68,9 +104,12 @@ class _FadeInlineEditingController<T extends Object>
   }
 
   /// Records the text of a selected option. RawAutocomplete compares later
-  /// changes with it, even when `onSelected` changes the field again.
+  /// changes with it, even when `onSelected` changes the field again. Requests
+  /// that are still loading no longer count.
   void applySelection(String selectedText) {
     _lastOptionsText = selectedText;
+    _optionsCallSeq++;
+    _dismissal = null;
     clearSuggestion();
   }
 
@@ -84,6 +123,11 @@ class _FadeInlineEditingController<T extends Object>
   bool get hasVisibleRemainder {
     final String? suggestion = suggestionText;
     if (suggestion == null) {
+      return false;
+    }
+    // Text fields rebuild when their focus changes. A custom field may not use
+    // this focus node; then its focus is not known.
+    if (_focusNode.context != null && !_focusNode.hasFocus) {
       return false;
     }
     final String typed = text;
@@ -102,10 +146,13 @@ class _FadeInlineEditingController<T extends Object>
     if (!hasVisibleRemainder || suggestion == null) {
       return false;
     }
+    // The accepted text is not typed text, so it requests no options.
+    _lastOptionsText = suggestion;
     value = TextEditingValue(
       text: suggestion,
       selection: TextSelection.collapsed(offset: suggestion.length),
     );
+    applySelection(suggestion);
     return true;
   }
 
@@ -280,6 +327,7 @@ class _AutoCompletePlusState<T extends Object>
         ? _FadeInlineEditingController<T>(
             fadeTextStyle: widget.fadeTextStyle,
             displayStringForOption: widget.displayStringForOption,
+            focusNode: _mainFocusNode,
           )
         : TextEditingController();
     super.initState();
@@ -305,8 +353,8 @@ class _AutoCompletePlusState<T extends Object>
   @override
   void dispose() {
     _fadeController.dispose();
-    _mainFocusNode.dispose();
     _mainController.dispose();
+    _mainFocusNode.dispose();
     super.dispose();
   }
 
@@ -409,22 +457,26 @@ class RawFadeAutoComplete<T extends Object> extends RawAutocomplete {
              textEditingValue.text,
            );
            if (inline != null && generation == null) {
-             return <T>[];
+             return _ignoredOptions<T>();
            }
            final Iterable<T> built = await optionsBuilder(textEditingValue);
            final List<T> optionList = built is List<T>
                ? built
                : built.toList(growable: false);
+           if (inline != null) {
+             while (inline.isCurrentOptionsCall(generation!) &&
+                 inline.dismissal != null) {
+               await inline.dismissal;
+             }
+             if (!inline.isCurrentOptionsCall(generation)) {
+               return _ignoredOptions<T>();
+             }
+           }
            // The field was removed while the options were loading.
            if (rawKey.currentContext == null) {
              return optionList;
            }
-           if (inline != null && generation != null) {
-             if (!inline.isCurrentOptionsCall(generation)) {
-               return optionList;
-             }
-             inline.applyOptions(optionList);
-           }
+           inline?.applyOptions(optionList);
            if (optionList.isEmpty) {
              fadeController.clear();
            } else {
@@ -459,7 +511,29 @@ class RawFadeAutoComplete<T extends Object> extends RawAutocomplete {
              minLines,
            );
 
-           return KeyedSubtree(key: rawKey, child: field);
+           final _FadeInlineEditingController<T>? inline = _inlineFadeOf<T>(
+             textEditingController,
+           );
+           return KeyedSubtree(
+             key: rawKey,
+             child: inline == null || typeAutoComplete != TypeAutoComplete.both
+                 ? field
+                 : Actions(
+                     actions: <Type, Action<Intent>>{
+                       DismissIntent: CallbackAction<DismissIntent>(
+                         onInvoke: (DismissIntent intent) {
+                           inline.dismissOptions();
+                           // RawAutocomplete closes the list.
+                           return Actions.invoke(
+                             rawKey.currentContext!,
+                             intent,
+                           );
+                         },
+                       ),
+                     },
+                     child: field,
+                   ),
+           );
          },
          optionsViewBuilder: (context, onSelect, options) {
            if (options.isNotEmpty) {
@@ -474,59 +548,30 @@ class RawFadeAutoComplete<T extends Object> extends RawAutocomplete {
            final _FadeInlineEditingController<T>? inline = _inlineFadeOf<T>(
              textEditingController,
            );
-           return _OnRemoved(
-             // Enter only selects from an open list, so a closed list must not
-             // leave a suggestion in the field.
-             onRemoved: () {
-               if (rawKey.currentContext != null) {
-                 inline?.clearSuggestion();
-               }
-             },
-             child: AutoCompletePlusOptions<T>(
-               displayStringForOption: displayStringForOption,
-               onSelected: (T option) => onSelect(option),
-               options: options.cast<T>(),
-               maxOptionsHeight: optionsMaxHeight,
-               fadeController: fadeController,
-               optionsBoxDecorations: optionsBoxDecorations,
-               rawKey: rawKey,
-               optionsViewOpenDirection: optionsViewOpenDirection,
-               onOptionHighlighted: inline?.applyHighlightedOption,
-               optionsViewBuilder: optionsViewBuilder == null
-                   ? null
-                   : (BuildContext context, Object option) =>
-                         optionsViewBuilder(context, option as T),
-             ),
+           // This only runs while the list is open.
+           inline?.resumeOptions();
+           return AutoCompletePlusOptions<T>(
+             displayStringForOption: displayStringForOption,
+             onSelected: (T option) => onSelect(option),
+             options: options.cast<T>(),
+             maxOptionsHeight: optionsMaxHeight,
+             fadeController: fadeController,
+             optionsBoxDecorations: optionsBoxDecorations,
+             rawKey: rawKey,
+             optionsViewOpenDirection: optionsViewOpenDirection,
+             onOptionHighlighted: inline?.applyHighlightedOption,
+             optionsViewBuilder: optionsViewBuilder == null
+                 ? null
+                 : (BuildContext context, Object option) =>
+                       optionsViewBuilder(context, option as T),
            );
          },
        );
 }
 
-/// Calls [onRemoved] after the frame that removes [child] from the tree.
-class _OnRemoved extends StatefulWidget {
-  const _OnRemoved({required this.onRemoved, required this.child});
-
-  final VoidCallback onRemoved;
-  final Widget child;
-
-  @override
-  State<_OnRemoved> createState() => _OnRemovedState();
-}
-
-class _OnRemovedState extends State<_OnRemoved> {
-  @override
-  void dispose() {
-    final VoidCallback onRemoved = widget.onRemoved;
-    SchedulerBinding.instance.addPostFrameCallback(
-      (_) => onRemoved(),
-      debugLabel: 'RawFadeAutoComplete.optionsRemoved',
-    );
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => widget.child;
-}
+/// Never completes, so RawAutocomplete keeps its options and its list as is.
+Future<Iterable<T>> _ignoredOptions<T extends Object>() =>
+    Completer<Iterable<T>>().future;
 
 class AutoCompletePlusOptions<T extends Object> extends StatelessWidget {
   const AutoCompletePlusOptions({
