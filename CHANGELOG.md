@@ -19,6 +19,7 @@
 ### Changed
 
 - **Fade autocomplete:** one editable field; the suggestion suffix is drawn in `fadeTextStyle` instead of a second read-only field. Enter without a match keeps the typed text; Enter with an inline suggestion accepts it and calls `onSelected` once.
+- `RawFadeAutoComplete` is constructed via a factory and takes `inlineFadeController` when using inline fade (external callers of `RawFadeAutoComplete` must pass the new parameter).
 
 ### Changed (ACP-1)
 

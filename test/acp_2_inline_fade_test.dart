@@ -1,4 +1,5 @@
 import 'package:autocomplete_plus/autocomplete_plus.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -203,6 +204,28 @@ void main() {
       await tester.pump();
       expect(_inline(tester).text, 'zzz');
     });
+
+    testWidgets('fadeAndFloating Enter selects keyboard-highlighted option', (
+      tester,
+    ) async {
+      String? picked;
+      await _pump(
+        tester,
+        AutoCompletePlus<String>.fadeAndFloating(
+          optionsBuilder: syncOptions,
+          fadeTextStyle: const TextStyle(color: Colors.grey),
+          onSelected: (v) => picked = v,
+        ),
+      );
+      await tester.enterText(find.byType(TextFormField), 'a');
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(picked, 'apricot');
+      expect(_inline(tester).text, 'apricot');
+    });
   });
 
   group('ACP-2 criterion 7 selection bounds', () {
@@ -285,6 +308,29 @@ void main() {
       await tester.pump();
       expect(_inline(tester).hasVisibleRemainder, isTrue);
     });
+
+    testWidgets('IME composing stays valid with visible remainder', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        AutoCompletePlus<String>.fade(
+          optionsBuilder: syncOptions,
+          fadeTextStyle: const TextStyle(color: Colors.grey),
+        ),
+      );
+      final controller = _inline(tester);
+      await tester.enterText(find.byType(TextFormField), 'ap');
+      await tester.pump();
+      controller.value = const TextEditingValue(
+        text: 'ap',
+        selection: TextSelection.collapsed(offset: 2),
+        composing: TextRange(start: 0, end: 2),
+      );
+      await tester.pump();
+      expect(controller.value.isComposingRangeValid, isTrue);
+      expect(controller.hasVisibleRemainder, isTrue);
+    });
   });
 
   group('ACP-2 criterion 10 semantics', () {
@@ -339,6 +385,39 @@ void main() {
   });
 
   group('ACP-2 criterion 13 sabotage', () {
+    testWidgets('regression: Enter without suggestion keeps text', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        AutoCompletePlus<String>.fade(
+          optionsBuilder: syncOptions,
+          fadeTextStyle: const TextStyle(color: Colors.grey),
+        ),
+      );
+      await tester.enterText(find.byType(TextFormField), 'zzz');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(_inline(tester).text, 'zzz');
+    });
+
+    testWidgets('regression: Enter with remainder accepts full suggestion', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        AutoCompletePlus<String>.fade(
+          optionsBuilder: syncOptions,
+          fadeTextStyle: const TextStyle(color: Colors.grey),
+        ),
+      );
+      await tester.enterText(find.byType(TextFormField), 'app');
+      await tester.pump();
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(_inline(tester).text, 'apple');
+    });
+
     testWidgets('breaking prefix match hides remainder', (tester) async {
       await _pump(
         tester,
