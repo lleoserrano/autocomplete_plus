@@ -3,15 +3,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 Finder get _renderEditableFinder => find.byElementPredicate(
-      (Element element) => element.renderObject is RenderEditable,
-    );
+  (Element element) => element.renderObject is RenderEditable,
+);
 
 TextEditingController editableController(WidgetTester tester) =>
     tester.widget<EditableText>(find.byType(EditableText)).controller;
 
 String editablePlainText(WidgetTester tester) {
   final render = tester.renderObject<RenderEditable>(_renderEditableFinder);
-  return render.text!.toPlainText();
+  return render.text!.toPlainText(includeSemanticsLabels: false);
 }
 
 bool hasPaintedRemainder(WidgetTester tester) {

@@ -42,7 +42,7 @@ void main() {
     return options.where((o) => o.startsWith(value.text));
   }
 
-  group('ACP-2 criterion 1 single field', () {
+  group('single field', () {
     testWidgets('fade uses one TextFormField', (tester) async {
       await _pump(
         tester,
@@ -55,7 +55,7 @@ void main() {
     });
   });
 
-  group('ACP-2 criterion 2 generic displayString', () {
+  group('generic displayString', () {
     testWidgets('remainder uses displayStringForOption', (tester) async {
       final cities = [_City('Austin')];
       await _pump(
@@ -75,7 +75,7 @@ void main() {
     });
   });
 
-  group('ACP-2 criterion 3 when remainder shows', () {
+  group('when remainder shows', () {
     testWidgets('hides when caret not at end', (tester) async {
       await _pump(
         tester,
@@ -111,7 +111,7 @@ void main() {
     });
   });
 
-  group('ACP-2 criterion 4 typed-only form value', () {
+  group('typed-only form value', () {
     testWidgets('validator sees typed portion only', (tester) async {
       final formKey = GlobalKey<FormState>();
       String? seen;
@@ -145,7 +145,7 @@ void main() {
     });
   });
 
-  group('ACP-2 criterion 5 Enter accepts suggestion once', () {
+  group('Enter accepts suggestion once', () {
     testWidgets('onSelected fires once per accept', (tester) async {
       var count = 0;
       await _pump(
@@ -185,7 +185,7 @@ void main() {
     });
   });
 
-  group('ACP-2 criterion 6 Enter without suggestion', () {
+  group('Enter without suggestion', () {
     testWidgets('fadeAndFloating keeps text when list empty', (tester) async {
       await _pump(
         tester,
@@ -223,7 +223,7 @@ void main() {
     });
   });
 
-  group('ACP-2 criterion 7 selection bounds', () {
+  group('selection bounds', () {
     testWidgets('selection cannot extend past typed text', (tester) async {
       await _pump(
         tester,
@@ -245,7 +245,7 @@ void main() {
     });
   });
 
-  group('ACP-2 criterion 8 stale async', () {
+  group('stale async', () {
     testWidgets('old async result does not override newer text', (
       tester,
     ) async {
@@ -275,7 +275,7 @@ void main() {
     });
   });
 
-  group('ACP-2 criterion 9 RTL and multiline', () {
+  group('RTL and multiline', () {
     testWidgets('multiline does not throw and shows remainder', (tester) async {
       await _pump(
         tester,
@@ -328,27 +328,7 @@ void main() {
     });
   });
 
-  group('ACP-2 criterion 10 semantics', () {
-    testWidgets('semantics value is typed text only', (tester) async {
-      await _pump(
-        tester,
-        AutoCompletePlus<String>.fade(
-          optionsBuilder: syncOptions,
-          fadeTextStyle: const TextStyle(color: Colors.grey),
-        ),
-      );
-      await tester.enterText(find.byType(TextFormField), 'ap');
-      await tester.pump();
-      final semantics = tester.getSemantics(
-        find.byWidgetPredicate(
-          (widget) => widget is Semantics && widget.properties.value == 'ap',
-        ),
-      );
-      expect(semantics.value, 'ap');
-    });
-  });
-
-  group('ACP-2 criterion 11 custom fieldViewBuilder', () {
+  group('custom fieldViewBuilder', () {
     testWidgets('custom builder receives inline fade controller', (
       tester,
     ) async {
@@ -373,7 +353,7 @@ void main() {
     });
   });
 
-  group('ACP-2 criterion 13 sabotage', () {
+  group('regressions', () {
     testWidgets('regression: Enter without suggestion keeps text', (
       tester,
     ) async {

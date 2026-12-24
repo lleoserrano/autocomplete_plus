@@ -14,12 +14,13 @@
 
 - Widget behaviour tests for `.fade`, `.floating`, and `.fadeAndFloating`.
 - Support for `OptionsViewOpenDirection.mostSpace` in the options panel alignment switch.
+- `AutoCompletePlusOptions.onOptionHighlighted`: optional callback with the highlighted option.
 - Inline fade: the autocomplete remainder is painted inside the main field for `.fade` and `.fadeAndFloating`.
 
 ### Changed
 
 - **Fade autocomplete:** one editable field; the suggestion suffix is drawn in `fadeTextStyle` instead of a second read-only field. Enter without a match keeps the typed text; Enter with an inline suggestion accepts it and calls `onSelected` once.
-- `RawFadeAutoComplete` accepts an optional `inlineFadeController` for inline fade; omit it when using floating-only mode.
+- `RawFadeAutoComplete` used directly with `TypeAutoComplete.fade` or `.both`: the suggestion is no longer drawn from `fadeController` (it still receives the suggested text). Only the controller that `AutoCompletePlus` creates draws the inline suggestion, so use `AutoCompletePlus.fade` or `.fadeAndFloating` to show it.
 
 ### Changed (maintenance)
 
