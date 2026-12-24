@@ -455,10 +455,7 @@ void main() {
         );
         await tester.pumpAndSettle();
         await _enterText(tester, 'a');
-        final field = _globalBounds(
-          tester,
-          find.byWidget(_mainField(tester)),
-        );
+        final field = _globalBounds(tester, find.byWidget(_mainField(tester)));
         final list = _globalBounds(tester, _optionsListMaterial());
         expect(list.bottom, closeTo(field.top, 8));
       },
