@@ -18,15 +18,14 @@ class _FadeInlineEditingController<T extends Object>
   String Function(T) _displayStringForOption;
 
   T? _suggestionOption;
-  int _latestOptionsGeneration = 0;
   int _optionsCallSeq = 0;
 
   String? _lastOptionsText;
 
   /// Returns the id of a new options request, or null when [typed] did not
   /// change. RawAutocomplete calls its optionsBuilder on every controller
-  /// notification, also when only the highlighted option changed; like
-  /// RawAutocomplete itself, ignore those results.
+  /// notification, also when only the suggestion or the caret changed, and
+  /// ignores those results.
   int? beginOptionsCall(String typed) {
     if (typed == _lastOptionsText) {
       return null;
@@ -39,9 +38,9 @@ class _FadeInlineEditingController<T extends Object>
     required TextStyle fadeTextStyle,
     required String Function(T) displayStringForOption,
   }) {
+    // Called while the parent rebuilds, which also rebuilds the field.
     _fadeTextStyle = fadeTextStyle;
     _displayStringForOption = displayStringForOption;
-    notifyListeners();
   }
 
   T? get suggestionOption => _suggestionOption;
@@ -50,11 +49,10 @@ class _FadeInlineEditingController<T extends Object>
       ? null
       : _displayStringForOption(_suggestionOption as T);
 
-  void applyOptions(Iterable<T> options, {required int generation}) {
-    if (generation < _latestOptionsGeneration) {
-      return;
-    }
-    _latestOptionsGeneration = generation;
+  /// Whether [generation] is the latest request, so its result still counts.
+  bool isCurrentOptionsCall(int generation) => generation == _optionsCallSeq;
+
+  void applyOptions(Iterable<T> options) {
     final T? next = options.isEmpty ? null : options.first;
     if (!identical(_suggestionOption, next) && (_suggestionOption != next)) {
       _suggestionOption = next;
@@ -70,7 +68,8 @@ class _FadeInlineEditingController<T extends Object>
   }
 
   void clearSuggestion() {
-    _lastOptionsText = null;
+    // Only a text change asks for options again.
+    _lastOptionsText = text;
     if (_suggestionOption != null) {
       _suggestionOption = null;
       notifyListeners();
@@ -403,12 +402,22 @@ class RawFadeAutoComplete<T extends Object> extends RawAutocomplete {
            final int? generation = inline?.beginOptionsCall(
              textEditingValue.text,
            );
+           if (inline != null && generation == null) {
+             return <T>[];
+           }
            final Iterable<T> built = await optionsBuilder(textEditingValue);
            final List<T> optionList = built is List<T>
                ? built
                : built.toList(growable: false);
-           if (generation != null) {
-             inline?.applyOptions(optionList, generation: generation);
+           // The field was removed while the options were loading.
+           if (rawKey.currentContext == null) {
+             return optionList;
+           }
+           if (inline != null && generation != null) {
+             if (!inline.isCurrentOptionsCall(generation)) {
+               return optionList;
+             }
+             inline.applyOptions(optionList);
            }
            if (optionList.isEmpty) {
              fadeController.clear();
@@ -422,17 +431,16 @@ class RawFadeAutoComplete<T extends Object> extends RawAutocomplete {
              final _FadeInlineEditingController<T>? inline = _inlineFadeOf<T>(
                textEditingController,
              );
-             if (inline != null &&
-                 typeAutoComplete == TypeAutoComplete.fade &&
-                 inline.hasVisibleRemainder &&
-                 inline.suggestionOption != null) {
-               final T option = inline.suggestionOption!;
-               if (inline.completeVisibleSuggestion()) {
-                 onSelected(option);
-                 return;
-               }
+             if (inline == null || typeAutoComplete != TypeAutoComplete.fade) {
+               onFieldSubmitted();
+               return;
              }
-             onFieldSubmitted();
+             // There is no visible list, so only a drawn suggestion counts.
+             // RawAutocomplete would select its first option anyway.
+             final T? option = inline.suggestionOption;
+             if (option != null && inline.completeVisibleSuggestion()) {
+               onSelected(option);
+             }
            }
 
            final Widget field = fieldViewBuilder(
@@ -454,9 +462,21 @@ class RawFadeAutoComplete<T extends Object> extends RawAutocomplete {
              }, debugLabel: 'RawFadeAutoComplete.seedFadeController');
            }
 
-           return switch (typeAutoComplete) {
-             TypeAutoComplete.fade => const SizedBox.shrink(),
-             _ => AutoCompletePlusOptions<T>(
+           if (typeAutoComplete == TypeAutoComplete.fade) {
+             return const SizedBox.shrink();
+           }
+           final _FadeInlineEditingController<T>? inline = _inlineFadeOf<T>(
+             textEditingController,
+           );
+           return _OnRemoved(
+             // Enter only selects from an open list, so a closed list must not
+             // leave a suggestion in the field.
+             onRemoved: () {
+               if (rawKey.currentContext != null) {
+                 inline?.clearSuggestion();
+               }
+             },
+             child: AutoCompletePlusOptions<T>(
                displayStringForOption: displayStringForOption,
                onSelected: (T option) => onSelect(option),
                options: options.cast<T>(),
@@ -465,16 +485,41 @@ class RawFadeAutoComplete<T extends Object> extends RawAutocomplete {
                optionsBoxDecorations: optionsBoxDecorations,
                rawKey: rawKey,
                optionsViewOpenDirection: optionsViewOpenDirection,
-               onOptionHighlighted: _inlineFadeOf<T>(textEditingController)
-                   ?.applyHighlightedOption,
+               onOptionHighlighted: inline?.applyHighlightedOption,
                optionsViewBuilder: optionsViewBuilder == null
                    ? null
                    : (BuildContext context, Object option) =>
                          optionsViewBuilder(context, option as T),
              ),
-           };
+           );
          },
        );
+}
+
+/// Calls [onRemoved] after the frame that removes [child] from the tree.
+class _OnRemoved extends StatefulWidget {
+  const _OnRemoved({required this.onRemoved, required this.child});
+
+  final VoidCallback onRemoved;
+  final Widget child;
+
+  @override
+  State<_OnRemoved> createState() => _OnRemovedState();
+}
+
+class _OnRemovedState extends State<_OnRemoved> {
+  @override
+  void dispose() {
+    final VoidCallback onRemoved = widget.onRemoved;
+    SchedulerBinding.instance.addPostFrameCallback(
+      (_) => onRemoved(),
+      debugLabel: 'RawFadeAutoComplete.optionsRemoved',
+    );
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 class AutoCompletePlusOptions<T extends Object> extends StatelessWidget {
