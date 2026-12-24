@@ -83,6 +83,33 @@ Future<void> _pumpMostSpaceNearViewportEdge(
   await tester.pump();
 }
 
+Future<void> _pumpFloatingNearViewportEdge(
+  WidgetTester tester, {
+  required bool fieldNearBottom,
+  required OptionsViewOpenDirection direction,
+  required Iterable<String> Function(TextEditingValue) optionsBuilder,
+}) async {
+  final widget = AutoCompletePlus<String>.floating(
+    optionsBuilder: optionsBuilder,
+    optionsViewOpenDirection: direction,
+    optionsMaxHeight: 120,
+  );
+  tester.view.physicalSize = const Size(400, 500);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  final padded = Padding(padding: const EdgeInsets.all(24), child: widget);
+  await tester.pumpWidget(
+    MaterialApp(
+      home: Scaffold(
+        body: fieldNearBottom
+            ? Column(children: [const Spacer(), padded])
+            : Column(children: [padded, const Spacer()]),
+      ),
+    ),
+  );
+  await tester.pump();
+}
+
 void main() {
   const options = ['apple', 'apricot', 'banana'];
 
@@ -330,38 +357,30 @@ void main() {
   });
 
   group('options list alignment', () {
-    Finder optionsPanel() =>
-        find.byWidgetPredicate((widget) => widget is AutoCompletePlusOptions);
-
-    Alignment panelAlignment(WidgetTester tester) {
-      final aligns = tester.widgetList<Align>(
-        find.descendant(of: optionsPanel(), matching: find.byType(Align)),
-      );
-      return aligns.first.alignment as Alignment;
-    }
-
-    Future<void> pumpDirection(
-      WidgetTester tester,
-      OptionsViewOpenDirection direction,
-    ) async {
-      await _pumpField(
+    testWidgets('opens down: list touches below field', (tester) async {
+      await _pumpFloatingNearViewportEdge(
         tester,
-        AutoCompletePlus<String>.floating(
-          optionsBuilder: syncOptions,
-          optionsViewOpenDirection: direction,
-        ),
+        fieldNearBottom: false,
+        direction: OptionsViewOpenDirection.down,
+        optionsBuilder: syncOptions,
       );
       await _enterText(tester, 'a');
-    }
-
-    testWidgets('opens down: list grows from top of field', (tester) async {
-      await pumpDirection(tester, OptionsViewOpenDirection.down);
-      expect(panelAlignment(tester), Alignment.topLeft);
+      final field = _globalBounds(tester, find.byWidget(_mainField(tester)));
+      final list = _globalBounds(tester, _optionsListMaterial());
+      expect(list.top, closeTo(field.bottom, 8));
     });
 
-    testWidgets('opens up: list grows from bottom of field', (tester) async {
-      await pumpDirection(tester, OptionsViewOpenDirection.up);
-      expect(panelAlignment(tester), Alignment.bottomLeft);
+    testWidgets('opens up: list touches above field', (tester) async {
+      await _pumpFloatingNearViewportEdge(
+        tester,
+        fieldNearBottom: true,
+        direction: OptionsViewOpenDirection.up,
+        optionsBuilder: syncOptions,
+      );
+      await _enterText(tester, 'a');
+      final field = _globalBounds(tester, find.byWidget(_mainField(tester)));
+      final list = _globalBounds(tester, _optionsListMaterial());
+      expect(list.bottom, closeTo(field.top, 8));
     });
 
     testWidgets('mostSpace near top opens down and list touches field', (
@@ -391,5 +410,58 @@ void main() {
       final list = _globalBounds(tester, _optionsListMaterial());
       expect(list.bottom, closeTo(field.top, 8));
     });
+
+    testWidgets(
+      'mostSpace in nested overlay list touches field not root overlay',
+      (tester) async {
+        tester.view.physicalSize = const Size(400, 500);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Column(
+                children: [
+                  SizedBox(
+                    height: 200,
+                    child: Navigator(
+                      initialRoute: '/',
+                      onGenerateRoute: (settings) => MaterialPageRoute<void>(
+                        builder: (context) => Column(
+                          children: [
+                            const Spacer(),
+                            Padding(
+                              padding: const EdgeInsets.all(12),
+                              child: AutoCompletePlus<String>.floating(
+                                optionsBuilder: syncOptions,
+                                optionsViewOpenDirection:
+                                    OptionsViewOpenDirection.mostSpace,
+                                optionsMaxHeight: 80,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(
+                    height: 300,
+                    child: ColoredBox(color: Color(0xFF111111)),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await _enterText(tester, 'a');
+        final field = _globalBounds(
+          tester,
+          find.byWidget(_mainField(tester)),
+        );
+        final list = _globalBounds(tester, _optionsListMaterial());
+        expect(list.bottom, closeTo(field.top, 8));
+      },
+    );
   });
 }

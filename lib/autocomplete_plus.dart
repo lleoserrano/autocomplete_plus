@@ -3,41 +3,6 @@ import 'dart:async';
 import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
-bool _optionsOpenUpward({
-  required BuildContext context,
-  required RenderBox fieldBox,
-  required OptionsViewOpenDirection direction,
-}) {
-  switch (direction) {
-    case OptionsViewOpenDirection.up:
-      return true;
-    case OptionsViewOpenDirection.down:
-      return false;
-    case OptionsViewOpenDirection.mostSpace:
-      final OverlayState? overlay = Overlay.maybeOf(context, rootOverlay: true);
-      final RenderBox? overlayBox =
-          overlay?.context.findRenderObject() as RenderBox?;
-      if (overlayBox == null) {
-        return false;
-      }
-      final Offset fieldOriginGlobal = fieldBox.localToGlobal(Offset.zero);
-      final Offset overlayOriginGlobal = overlayBox.localToGlobal(Offset.zero);
-      final double fieldTopInOverlay =
-          fieldOriginGlobal.dy - overlayOriginGlobal.dy;
-      final double fieldBottomInOverlay =
-          fieldTopInOverlay + fieldBox.size.height;
-      final double overlayHeight = overlayBox.size.height;
-      final EdgeInsets padding = MediaQuery.paddingOf(context);
-      final EdgeInsets viewInsets = MediaQuery.viewInsetsOf(context);
-      final double usableTop = padding.top + viewInsets.top;
-      final double usableBottom =
-          overlayHeight - padding.bottom - viewInsets.bottom;
-      final double spaceAbove = fieldTopInOverlay - usableTop;
-      final double spaceBelow = usableBottom - fieldBottomInOverlay;
-      return spaceAbove > spaceBelow;
-  }
-}
-
 enum TypeAutoComplete { fade, floating, both }
 
 class AutoCompletePlus<T extends Object> extends StatefulWidget {
@@ -315,63 +280,49 @@ class AutoCompletePlusOptions<T extends Object> extends StatelessWidget {
   Widget build(BuildContext context) {
     final rawBox = rawKey.currentContext!.findRenderObject() as RenderBox;
     final rawWidth = rawBox.size.width;
-    final bool opensUp = _optionsOpenUpward(
-      context: context,
-      fieldBox: rawBox,
-      direction: optionsViewOpenDirection,
-    );
-    final Alignment panelAlignment = switch (optionsViewOpenDirection) {
-      OptionsViewOpenDirection.up => Alignment.bottomLeft,
-      OptionsViewOpenDirection.down => Alignment.topLeft,
-      OptionsViewOpenDirection.mostSpace =>
-        opensUp ? Alignment.bottomLeft : Alignment.topLeft,
-    };
-    return Align(
-      alignment: panelAlignment,
-      child: Material(
-        elevation: 4.0,
-        child: DecoratedBox(
-          decoration: optionsBoxDecorations ?? const BoxDecoration(),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: maxOptionsHeight,
-              maxWidth: rawWidth,
-            ),
-            child: ListView.builder(
-              padding: EdgeInsets.zero,
-              shrinkWrap: true,
-              itemCount: options.length,
-              itemBuilder: (BuildContext context, int index) {
-                final option = options.elementAt(index);
-                return InkWell(
-                  onTap: () {
-                    onSelected(option);
+    return Material(
+      elevation: 4.0,
+      child: DecoratedBox(
+        decoration: optionsBoxDecorations ?? const BoxDecoration(),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: maxOptionsHeight,
+            maxWidth: rawWidth,
+          ),
+          child: ListView.builder(
+            padding: EdgeInsets.zero,
+            shrinkWrap: true,
+            itemCount: options.length,
+            itemBuilder: (BuildContext context, int index) {
+              final option = options.elementAt(index);
+              return InkWell(
+                onTap: () {
+                  onSelected(option);
+                },
+                child: Builder(
+                  builder: (BuildContext context) {
+                    final bool highlight =
+                        AutocompleteHighlightedOption.of(context) == index;
+                    if (highlight) {
+                      SchedulerBinding.instance.addPostFrameCallback((
+                        Duration timeStamp,
+                      ) {
+                        Scrollable.ensureVisible(context, alignment: 0.5);
+                        fadeController.text = displayStringForOption(option);
+                      }, debugLabel: 'AutoCompletePlusOptions.ensureVisible');
+                    }
+                    return optionsViewBuilder?.call(context, option) ??
+                        Container(
+                          color: highlight
+                              ? Theme.of(context).focusColor
+                              : null,
+                          padding: const EdgeInsets.all(16.0),
+                          child: Text(displayStringForOption(option)),
+                        );
                   },
-                  child: Builder(
-                    builder: (BuildContext context) {
-                      final bool highlight =
-                          AutocompleteHighlightedOption.of(context) == index;
-                      if (highlight) {
-                        SchedulerBinding.instance.addPostFrameCallback((
-                          Duration timeStamp,
-                        ) {
-                          Scrollable.ensureVisible(context, alignment: 0.5);
-                          fadeController.text = displayStringForOption(option);
-                        }, debugLabel: 'AutoCompletePlusOptions.ensureVisible');
-                      }
-                      return optionsViewBuilder?.call(context, option) ??
-                          Container(
-                            color: highlight
-                                ? Theme.of(context).focusColor
-                                : null,
-                            padding: const EdgeInsets.all(16.0),
-                            child: Text(displayStringForOption(option)),
-                          );
-                    },
-                  ),
-                );
-              },
-            ),
+                ),
+              );
+            },
           ),
         ),
       ),
