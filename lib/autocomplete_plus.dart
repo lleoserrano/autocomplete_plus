@@ -1,7 +1,42 @@
 import 'dart:async';
 
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:material_ui/material_ui.dart';
+
+bool _optionsOpenUpward({
+  required BuildContext context,
+  required RenderBox fieldBox,
+  required OptionsViewOpenDirection direction,
+}) {
+  switch (direction) {
+    case OptionsViewOpenDirection.up:
+      return true;
+    case OptionsViewOpenDirection.down:
+      return false;
+    case OptionsViewOpenDirection.mostSpace:
+      final OverlayState? overlay = Overlay.maybeOf(context, rootOverlay: true);
+      final RenderBox? overlayBox =
+          overlay?.context.findRenderObject() as RenderBox?;
+      if (overlayBox == null) {
+        return false;
+      }
+      final Offset fieldOriginGlobal = fieldBox.localToGlobal(Offset.zero);
+      final Offset overlayOriginGlobal = overlayBox.localToGlobal(Offset.zero);
+      final double fieldTopInOverlay =
+          fieldOriginGlobal.dy - overlayOriginGlobal.dy;
+      final double fieldBottomInOverlay =
+          fieldTopInOverlay + fieldBox.size.height;
+      final double overlayHeight = overlayBox.size.height;
+      final EdgeInsets padding = MediaQuery.paddingOf(context);
+      final EdgeInsets viewInsets = MediaQuery.viewInsetsOf(context);
+      final double usableTop = padding.top + viewInsets.top;
+      final double usableBottom =
+          overlayHeight - padding.bottom - viewInsets.bottom;
+      final double spaceAbove = fieldTopInOverlay - usableTop;
+      final double spaceBelow = usableBottom - fieldBottomInOverlay;
+      return spaceAbove > spaceBelow;
+  }
+}
 
 enum TypeAutoComplete { fade, floating, both }
 
@@ -280,12 +315,19 @@ class AutoCompletePlusOptions<T extends Object> extends StatelessWidget {
   Widget build(BuildContext context) {
     final rawBox = rawKey.currentContext!.findRenderObject() as RenderBox;
     final rawWidth = rawBox.size.width;
+    final bool opensUp = _optionsOpenUpward(
+      context: context,
+      fieldBox: rawBox,
+      direction: optionsViewOpenDirection,
+    );
+    final Alignment panelAlignment = switch (optionsViewOpenDirection) {
+      OptionsViewOpenDirection.up => Alignment.bottomLeft,
+      OptionsViewOpenDirection.down => Alignment.topLeft,
+      OptionsViewOpenDirection.mostSpace =>
+        opensUp ? Alignment.bottomLeft : Alignment.topLeft,
+    };
     return Align(
-      alignment: switch (optionsViewOpenDirection) {
-        OptionsViewOpenDirection.up => Alignment.bottomLeft,
-        OptionsViewOpenDirection.down => Alignment.topLeft,
-        OptionsViewOpenDirection.mostSpace => Alignment.topLeft,
-      },
+      alignment: panelAlignment,
       child: Material(
         elevation: 4.0,
         child: DecoratedBox(

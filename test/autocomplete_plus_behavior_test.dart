@@ -41,6 +41,48 @@ Future<void> _enterText(WidgetTester tester, String text) async {
   await tester.pump(const Duration(milliseconds: 50));
 }
 
+Future<void> _submitField(WidgetTester tester) async {
+  await tester.testTextInput.receiveAction(TextInputAction.done);
+  await tester.pump();
+}
+
+Rect _globalBounds(WidgetTester tester, Finder finder) {
+  final RenderBox box = tester.renderObject<RenderBox>(finder);
+  final Offset origin = box.localToGlobal(Offset.zero);
+  return origin & box.size;
+}
+
+Finder _optionsListMaterial() => find.descendant(
+  of: find.byWidgetPredicate((widget) => widget is AutoCompletePlusOptions),
+  matching: find.byType(Material),
+);
+
+Future<void> _pumpMostSpaceNearViewportEdge(
+  WidgetTester tester, {
+  required bool fieldNearBottom,
+  required Iterable<String> Function(TextEditingValue) optionsBuilder,
+}) async {
+  final widget = AutoCompletePlus<String>.floating(
+    optionsBuilder: optionsBuilder,
+    optionsViewOpenDirection: OptionsViewOpenDirection.mostSpace,
+    optionsMaxHeight: 120,
+  );
+  tester.view.physicalSize = const Size(400, 500);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  final padded = Padding(padding: const EdgeInsets.all(24), child: widget);
+  await tester.pumpWidget(
+    MaterialApp(
+      home: Scaffold(
+        body: fieldNearBottom
+            ? Column(children: [const Spacer(), padded])
+            : Column(children: [padded, const Spacer()]),
+      ),
+    ),
+  );
+  await tester.pump();
+}
+
 void main() {
   const options = ['apple', 'apricot', 'banana'];
 
@@ -77,6 +119,29 @@ void main() {
       );
       await _enterText(tester, 'zzz');
       expect(_fadeOverlayField(tester).controller!.text, isEmpty);
+    });
+
+    testWidgets('Enter with suggestion fills text and calls onSelected once', (
+      tester,
+    ) async {
+      var selected = 0;
+      String? value;
+      await _pumpField(
+        tester,
+        AutoCompletePlus<String>.fade(
+          optionsBuilder: syncOptions,
+          fadeTextStyle: const TextStyle(color: Colors.grey),
+          onSelected: (v) {
+            selected++;
+            value = v;
+          },
+        ),
+      );
+      await _enterText(tester, 'app');
+      await _submitField(tester);
+      expect(_mainField(tester).controller!.text, 'apple');
+      expect(selected, 1);
+      expect(value, 'apple');
     });
 
     // ACP-2 defect: Enter with no suggestion must not clear typed text.
@@ -135,6 +200,36 @@ void main() {
       expect(picked, 'apple');
       expect(_mainField(tester).controller!.text, 'apple');
     });
+
+    testWidgets('Enter with suggestion fills text and calls onSelected once', (
+      tester,
+    ) async {
+      var selected = 0;
+      await _pumpField(
+        tester,
+        AutoCompletePlus<String>.floating(
+          optionsBuilder: syncOptions,
+          onSelected: (_) => selected++,
+        ),
+      );
+      await _enterText(tester, 'app');
+      await _submitField(tester);
+      expect(_mainField(tester).controller!.text, 'apple');
+      expect(selected, 1);
+    });
+
+    testWidgets(
+      'ACP-2 defect: Enter without suggestion clears typed text today',
+      (tester) async {
+        await _pumpField(
+          tester,
+          AutoCompletePlus<String>.floating(optionsBuilder: syncOptions),
+        );
+        await _enterText(tester, 'zzz');
+        await _submitField(tester);
+        expect(_mainField(tester).controller!.text, isEmpty);
+      },
+    );
   });
 
   group('AutoCompletePlus.fadeAndFloating', () {
@@ -149,6 +244,22 @@ void main() {
       await _enterText(tester, 'app');
       expect(find.text('apple'), findsWidgets);
     });
+
+    testWidgets(
+      'ACP-2 defect: Enter without suggestion clears typed text today',
+      (tester) async {
+        await _pumpField(
+          tester,
+          AutoCompletePlus<String>.fadeAndFloating(
+            optionsBuilder: syncOptions,
+            fadeTextStyle: const TextStyle(color: Colors.grey),
+          ),
+        );
+        await _enterText(tester, 'zzz');
+        await _submitField(tester);
+        expect(_mainField(tester).controller!.text, isEmpty);
+      },
+    );
   });
 
   group('displayStringForOption with non-String T', () {
@@ -253,38 +364,32 @@ void main() {
       expect(panelAlignment(tester), Alignment.bottomLeft);
     });
 
-    testWidgets('mostSpace shows matching options', (tester) async {
-      await _pumpField(
-        tester,
-        AutoCompletePlus<String>.floating(
-          optionsBuilder: syncOptions,
-          optionsViewOpenDirection: OptionsViewOpenDirection.mostSpace,
-        ),
-      );
-      await _enterText(tester, 'ban');
-      expect(find.text('banana'), findsOneWidget);
-    });
-  });
-
-  testWidgets('sabotage: removing up alignment fails down/up distinction', (
-    tester,
-  ) async {
-    await _pumpField(
+    testWidgets('mostSpace near top opens down and list touches field', (
       tester,
-      AutoCompletePlus<String>.floating(
+    ) async {
+      await _pumpMostSpaceNearViewportEdge(
+        tester,
+        fieldNearBottom: false,
         optionsBuilder: syncOptions,
-        optionsViewOpenDirection: OptionsViewOpenDirection.up,
-      ),
-    );
-    await _enterText(tester, 'a');
-    final panel = find.byWidgetPredicate(
-      (widget) => widget is AutoCompletePlusOptions,
-    );
-    final align = tester
-        .widgetList<Align>(
-          find.descendant(of: panel, matching: find.byType(Align)),
-        )
-        .first;
-    expect(align.alignment, isNot(Alignment.topLeft));
+      );
+      await _enterText(tester, 'a');
+      final field = _globalBounds(tester, find.byWidget(_mainField(tester)));
+      final list = _globalBounds(tester, _optionsListMaterial());
+      expect(list.top, closeTo(field.bottom, 8));
+    });
+
+    testWidgets('mostSpace near bottom opens up and list touches field', (
+      tester,
+    ) async {
+      await _pumpMostSpaceNearViewportEdge(
+        tester,
+        fieldNearBottom: true,
+        optionsBuilder: syncOptions,
+      );
+      await _enterText(tester, 'a');
+      final field = _globalBounds(tester, find.byWidget(_mainField(tester)));
+      final list = _globalBounds(tester, _optionsListMaterial());
+      expect(list.bottom, closeTo(field.top, 8));
+    });
   });
 }
