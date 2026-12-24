@@ -28,6 +28,9 @@ class _OptionsEditingController extends TextEditingController {
   int get selectionCount => _selectionCount;
   int _selectionCount = 0;
 
+  /// Whether the text changed after the last selection.
+  bool changedSinceSelection = false;
+
   /// Returns the id of a new options request, or null when [typed] did not
   /// change. RawAutocomplete calls its optionsBuilder on every controller
   /// notification, also when only the suggestion or the caret changed, and
@@ -37,6 +40,7 @@ class _OptionsEditingController extends TextEditingController {
       return null;
     }
     _lastOptionsText = typed;
+    changedSinceSelection = true;
     _dismissal = null;
     return ++_optionsCallSeq;
   }
@@ -62,8 +66,6 @@ class _OptionsEditingController extends TextEditingController {
   void _onFocusChange() {
     if (_focusNode.hasFocus) {
       resumeOptions();
-    } else {
-      highlightedOption = null;
     }
   }
 
@@ -85,6 +87,7 @@ class _OptionsEditingController extends TextEditingController {
     );
     _optionsCallSeq++;
     _selectionCount++;
+    changedSinceSelection = false;
     _dismissal = null;
     highlightedOption = null;
   }
@@ -641,7 +644,8 @@ void _selectFromList<T extends Object>({
     return;
   }
   final T option = tapped ?? highlighted as T;
-  if (controller.text == displayStringForOption(option)) {
+  if (!requests.changedSinceSelection &&
+      controller.text == displayStringForOption(option)) {
     return;
   }
   // RawAutocomplete closes its list.

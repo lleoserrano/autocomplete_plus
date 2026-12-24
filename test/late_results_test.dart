@@ -388,6 +388,57 @@ void main() {
     );
 
     for (final byTap in [false, true]) {
+      final how = byTap ? 'a tap' : 'Enter';
+
+      Future<void> accept(WidgetTester tester) async {
+        if (byTap) {
+          await tester.tap(
+            find.descendant(of: list, matching: find.text('apple')),
+          );
+          await tester.pumpAndSettle();
+        } else {
+          await submit(tester);
+        }
+      }
+
+      testWidgets('${mode.name}: $how selects the last option again when its '
+          'full text was typed', (tester) async {
+        await pump(
+          tester,
+          mode: mode,
+          onSelected: (_) => editableController(tester).clear(),
+        );
+        await type(tester, 'ap');
+        await complete(tester, 'ap', ['apple']);
+        await accept(tester);
+        expect(picked, ['apple']);
+        // The options for "appl" are still loading when the text changes again.
+        await type(tester, 'appl');
+        await type(tester, 'apple');
+        await complete(tester, 'apple', ['apple']);
+        expect(list, findsOneWidget);
+        await accept(tester);
+        expect(picked, ['apple', 'apple']);
+        expect(editableController(tester).text, isEmpty);
+        expect(list, findsNothing);
+      });
+
+      testWidgets('${mode.name}: $how selects nothing again while the text did '
+          'not change', (tester) async {
+        await pump(tester, mode: mode);
+        await type(tester, 'ap');
+        await complete(tester, 'ap', ['apple']);
+        await accept(tester);
+        await blur(tester);
+        await refocus(tester);
+        expect(list, findsOneWidget);
+        await accept(tester);
+        expect(picked, ['apple']);
+        expect(editablePlainText(tester), 'apple');
+      });
+    }
+
+    for (final byTap in [false, true]) {
       for (final clears in [false, true]) {
         testWidgets('${mode.name}: the same option can be selected again by '
             '${byTap ? 'a tap' : 'Enter'} while options load'
