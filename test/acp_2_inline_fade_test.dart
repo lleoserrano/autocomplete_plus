@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'editable_test_helpers.dart';
+
 class _City {
   _City(this.name);
 
@@ -29,10 +31,6 @@ Future<void> _pump(
   );
   await tester.pump();
 }
-
-FadeInlineEditingController<String> _inline(WidgetTester tester) =>
-    tester.widget<TextFormField>(find.byType(TextFormField)).controller!
-        as FadeInlineEditingController<String>;
 
 void main() {
   const options = ['apple', 'apricot', 'banana'];
@@ -72,11 +70,8 @@ void main() {
       );
       await tester.enterText(find.byType(TextFormField), 'Au');
       await tester.pump();
-      final inline =
-          tester.widget<TextFormField>(find.byType(TextFormField)).controller!
-              as FadeInlineEditingController<_City>;
-      expect(inline.suggestionText, 'Austin');
-      expect(inline.hasVisibleRemainder, isTrue);
+      expect(paintedRemainder(tester), 'stin');
+      expect(hasPaintedRemainder(tester), isTrue);
     });
   });
 
@@ -89,13 +84,13 @@ void main() {
           fadeTextStyle: const TextStyle(color: Colors.grey),
         ),
       );
-      final controller = _inline(tester);
+      final controller = editableController(tester);
       controller.value = const TextEditingValue(
         text: 'ap',
         selection: TextSelection.collapsed(offset: 1),
       );
       await tester.pump();
-      expect(controller.hasVisibleRemainder, isFalse);
+      expect(hasPaintedRemainder(tester), isFalse);
     });
 
     testWidgets('case insensitive prefix match', (tester) async {
@@ -112,7 +107,7 @@ void main() {
       );
       await tester.enterText(find.byType(TextFormField), 'ap');
       await tester.pump();
-      expect(_inline(tester).hasVisibleRemainder, isTrue);
+      expect(hasPaintedRemainder(tester), isTrue);
     });
   });
 
@@ -166,7 +161,7 @@ void main() {
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pump();
       expect(count, 1);
-      expect(_inline(tester).text, 'apple');
+      expect(editableController(tester).text, 'apple');
     });
 
     testWidgets('accept again after edit fires again', (tester) async {
@@ -202,7 +197,7 @@ void main() {
       await tester.enterText(find.byType(TextFormField), 'zzz');
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pump();
-      expect(_inline(tester).text, 'zzz');
+      expect(editableController(tester).text, 'zzz');
     });
 
     testWidgets('fadeAndFloating Enter selects keyboard-highlighted option', (
@@ -224,7 +219,7 @@ void main() {
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pump();
       expect(picked, 'apricot');
-      expect(_inline(tester).text, 'apricot');
+      expect(editableController(tester).text, 'apricot');
     });
   });
 
@@ -237,7 +232,7 @@ void main() {
           fadeTextStyle: const TextStyle(color: Colors.grey),
         ),
       );
-      final controller = _inline(tester);
+      final controller = editableController(tester);
       await tester.enterText(find.byType(TextFormField), 'ap');
       await tester.pump();
       controller.value = controller.value.copyWith(
@@ -276,7 +271,7 @@ void main() {
       await tester.enterText(field, 'ap');
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
-      expect(_inline(tester).suggestionText, 'apricot');
+      expect(paintedRemainder(tester), 'ricot');
     });
   });
 
@@ -292,7 +287,7 @@ void main() {
       );
       await tester.enterText(find.byType(TextFormField), 'ap');
       await tester.pump();
-      expect(_inline(tester).hasVisibleRemainder, isTrue);
+      expect(hasPaintedRemainder(tester), isTrue);
     });
 
     testWidgets('RTL keeps remainder after typed text', (tester) async {
@@ -306,7 +301,7 @@ void main() {
       );
       await tester.enterText(find.byType(TextFormField), 'ap');
       await tester.pump();
-      expect(_inline(tester).hasVisibleRemainder, isTrue);
+      expect(hasPaintedRemainder(tester), isTrue);
     });
 
     testWidgets('IME composing stays valid with visible remainder', (
@@ -319,7 +314,7 @@ void main() {
           fadeTextStyle: const TextStyle(color: Colors.grey),
         ),
       );
-      final controller = _inline(tester);
+      final controller = editableController(tester);
       await tester.enterText(find.byType(TextFormField), 'ap');
       await tester.pump();
       controller.value = const TextEditingValue(
@@ -329,7 +324,7 @@ void main() {
       );
       await tester.pump();
       expect(controller.value.isComposingRangeValid, isTrue);
-      expect(controller.hasVisibleRemainder, isTrue);
+      expect(hasPaintedRemainder(tester), isTrue);
     });
   });
 
@@ -357,7 +352,6 @@ void main() {
     testWidgets('custom builder receives inline fade controller', (
       tester,
     ) async {
-      TextEditingController? received;
       await _pump(
         tester,
         AutoCompletePlus<String>.fade(
@@ -365,7 +359,6 @@ void main() {
           fadeTextStyle: const TextStyle(color: Colors.grey),
           fieldViewBuilder:
               (context, controller, focusNode, onSubmit, deco, max, min) {
-                received = controller;
                 return TextFormField(
                   controller: controller,
                   focusNode: focusNode,
@@ -374,13 +367,9 @@ void main() {
               },
         ),
       );
-      expect(received, isA<FadeInlineEditingController<String>>());
       await tester.enterText(find.byType(TextFormField), 'ap');
       await tester.pump();
-      expect(
-        (received! as FadeInlineEditingController<String>).hasVisibleRemainder,
-        isTrue,
-      );
+      expect(hasPaintedRemainder(tester), isTrue);
     });
   });
 
@@ -398,7 +387,7 @@ void main() {
       await tester.enterText(find.byType(TextFormField), 'zzz');
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pump();
-      expect(_inline(tester).text, 'zzz');
+      expect(editableController(tester).text, 'zzz');
     });
 
     testWidgets('regression: Enter with remainder accepts full suggestion', (
@@ -415,7 +404,7 @@ void main() {
       await tester.pump();
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pump();
-      expect(_inline(tester).text, 'apple');
+      expect(editableController(tester).text, 'apple');
     });
 
     testWidgets('breaking prefix match hides remainder', (tester) async {
@@ -426,15 +415,16 @@ void main() {
           fadeTextStyle: const TextStyle(color: Colors.grey),
         ),
       );
-      final controller = _inline(tester);
+      final controller = editableController(tester);
       await tester.enterText(find.byType(TextFormField), 'ap');
       await tester.pump();
-      expect(controller.hasVisibleRemainder, isTrue);
+      expect(hasPaintedRemainder(tester), isTrue);
       controller.value = controller.value.copyWith(
         text: 'ap',
         selection: const TextSelection.collapsed(offset: 1),
       );
-      expect(controller.hasVisibleRemainder, isFalse);
+      await tester.pump();
+      expect(hasPaintedRemainder(tester), isFalse);
     });
   });
 }

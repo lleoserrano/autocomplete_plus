@@ -12,16 +12,16 @@
 
 ### Added
 
-- Widget behaviour tests for `.fade`, `.floating`, and `.fadeAndFloating` before the ACP-2 fade redesign.
+- Widget behaviour tests for `.fade`, `.floating`, and `.fadeAndFloating`.
 - Support for `OptionsViewOpenDirection.mostSpace` in the options panel alignment switch.
-- `FadeInlineEditingController`: paints the autocomplete remainder inside the main field for `.fade` and `.fadeAndFloating`.
+- Inline fade: the autocomplete remainder is painted inside the main field for `.fade` and `.fadeAndFloating`.
 
 ### Changed
 
 - **Fade autocomplete:** one editable field; the suggestion suffix is drawn in `fadeTextStyle` instead of a second read-only field. Enter without a match keeps the typed text; Enter with an inline suggestion accepts it and calls `onSelected` once.
-- `RawFadeAutoComplete` is constructed via a factory and takes `inlineFadeController` when using inline fade (external callers of `RawFadeAutoComplete` must pass the new parameter).
+- `RawFadeAutoComplete` accepts an optional `inlineFadeController` for inline fade; omit it when using floating-only mode.
 
-### Changed (ACP-1)
+### Changed (maintenance)
 
 - Example Android Gradle plugin, Kotlin, Java 17, and Gradle wrapper aligned with Flutter 3.50.4 templates (APK build not verified on CI: no Android SDK on the dev server).
 - `flutter_lints` raised to ^6.0.0.

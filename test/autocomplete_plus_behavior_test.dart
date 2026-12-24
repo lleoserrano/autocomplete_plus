@@ -1,6 +1,8 @@
 import 'package:autocomplete_plus/autocomplete_plus.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'editable_test_helpers.dart';
 
 class _User {
   _User(this.label);
@@ -132,10 +134,8 @@ void main() {
       await _enterText(tester, 'ap');
       expect(find.byType(TextFormField), findsOneWidget);
       expect(_mainField(tester).controller!.text, 'ap');
-      final inline =
-          _mainField(tester).controller! as FadeInlineEditingController<String>;
-      expect(inline.hasVisibleRemainder, isTrue);
-      expect(inline.suggestionText, 'apple');
+      expect(hasPaintedRemainder(tester), isTrue);
+      expect(paintedRemainder(tester), 'ple');
     });
 
     testWidgets('no match clears fade suggestion', (tester) async {
@@ -148,9 +148,7 @@ void main() {
       );
       await _enterText(tester, 'zzz');
       expect(_mainField(tester).controller!.text, 'zzz');
-      final inline =
-          _mainField(tester).controller! as FadeInlineEditingController<String>;
-      expect(inline.hasVisibleRemainder, isFalse);
+      expect(hasPaintedRemainder(tester), isFalse);
     });
 
     testWidgets('Enter with suggestion fills text and calls onSelected once', (
