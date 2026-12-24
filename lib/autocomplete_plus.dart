@@ -1,16 +1,13 @@
-library autocomplete_plus;
-
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/scheduler.dart';
 
 enum TypeAutoComplete { fade, floating, both }
 
 class AutoCompletePlus<T extends Object> extends StatefulWidget {
-  final FutureOr<Iterable<T>> Function(
-    TextEditingValue textEditingValue,
-  ) optionsBuilder;
+  final FutureOr<Iterable<T>> Function(TextEditingValue textEditingValue)
+  optionsBuilder;
   final InputDecoration? fieldDecoration;
   final BoxDecoration? optionsBoxDecorations;
   final TextFormField Function(
@@ -21,12 +18,10 @@ class AutoCompletePlus<T extends Object> extends StatefulWidget {
     InputDecoration? decoration,
     int? maxLines,
     int? minLines,
-  )? fieldViewBuilder;
+  )?
+  fieldViewBuilder;
   final TextStyle fadeTextStyle;
-  final Widget Function(
-    BuildContext context,
-    T option,
-  )? optionsViewBuilder;
+  final Widget Function(BuildContext context, T option)? optionsViewBuilder;
   final TypeAutoComplete typeAutoComplete;
   final String Function(T) displayStringForOption;
   final void Function(T option)? onSelected;
@@ -45,11 +40,11 @@ class AutoCompletePlus<T extends Object> extends StatefulWidget {
     this.optionsMaxHeight = 200,
     this.maxLines = 1,
     this.minLines,
-  })  : typeAutoComplete = TypeAutoComplete.fade,
-        optionsViewBuilder = null,
-        optionsBoxDecorations = null,
-        optionsViewOpenDirection = OptionsViewOpenDirection.down,
-        displayStringForOption = AutoCompletePlus.defaultStringForOption;
+  }) : typeAutoComplete = TypeAutoComplete.fade,
+       optionsViewBuilder = null,
+       optionsBoxDecorations = null,
+       optionsViewOpenDirection = OptionsViewOpenDirection.down,
+       displayStringForOption = AutoCompletePlus.defaultStringForOption;
 
   const AutoCompletePlus.floating({
     super.key,
@@ -64,10 +59,8 @@ class AutoCompletePlus<T extends Object> extends StatefulWidget {
     this.optionsViewOpenDirection = OptionsViewOpenDirection.down,
     this.maxLines = 1,
     this.minLines,
-  })  : typeAutoComplete = TypeAutoComplete.floating,
-        fadeTextStyle = const TextStyle(
-          color: Colors.transparent,
-        );
+  }) : typeAutoComplete = TypeAutoComplete.floating,
+       fadeTextStyle = const TextStyle(color: Colors.transparent);
 
   const AutoCompletePlus.fadeAndFloating({
     super.key,
@@ -124,15 +117,14 @@ class _AutoCompletePlusState<T extends Object>
     InputDecoration? decoration,
     int? maxLines,
     int? minLines,
-  ) =>
-      TextFormField(
-        controller: controller,
-        focusNode: focusNode,
-        onFieldSubmitted: (value) => onFieldSubmitted(),
-        decoration: decoration,
-        maxLines: maxLines,
-        minLines: minLines,
-      );
+  ) => TextFormField(
+    controller: controller,
+    focusNode: focusNode,
+    onFieldSubmitted: (value) => onFieldSubmitted(),
+    decoration: decoration,
+    maxLines: maxLines,
+    minLines: minLines,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -168,9 +160,8 @@ class RawFadeAutoComplete<T extends Object> extends RawAutocomplete {
     super.key,
     required GlobalKey rawKey,
     BoxDecoration? optionsBoxDecorations,
-    required FutureOr<Iterable<T>> Function(
-      TextEditingValue textEditingValue,
-    ) optionsBuilder,
+    required FutureOr<Iterable<T>> Function(TextEditingValue textEditingValue)
+    optionsBuilder,
     required InputDecoration? decoration,
     required TextFormField Function(
       BuildContext context,
@@ -180,11 +171,9 @@ class RawFadeAutoComplete<T extends Object> extends RawAutocomplete {
       InputDecoration? decoration,
       int? maxLines,
       int? minLines,
-    ) fieldViewBuilder,
-    Widget Function(
-      BuildContext context,
-      T option,
-    )? optionsViewBuilder,
+    )
+    fieldViewBuilder,
+    Widget Function(BuildContext context, T option)? optionsViewBuilder,
     int? maxLines = 1,
     int? minLines,
     required TextStyle fadeTextStyle,
@@ -197,68 +186,68 @@ class RawFadeAutoComplete<T extends Object> extends RawAutocomplete {
     required super.focusNode,
     required super.optionsViewOpenDirection,
   }) : super(
-          optionsBuilder: (textEditingValue) async {
-            final optionResult = await optionsBuilder(textEditingValue);
-            if (optionResult.isEmpty) {
-              fadeController.clear();
-            } else {
-              fadeController.text = displayStringForOption(optionResult.first);
-            }
+         optionsBuilder: (textEditingValue) async {
+           final optionResult = await optionsBuilder(textEditingValue);
+           if (optionResult.isEmpty) {
+             fadeController.clear();
+           } else {
+             fadeController.text = displayStringForOption(optionResult.first);
+           }
 
-            return optionResult;
-          },
-          fieldViewBuilder: (context, controller, focusNode, onFieldSubmitted) {
-            return Stack(
-              key: rawKey,
-              children: [
-                Offstage(
-                  offstage: typeAutoComplete == TypeAutoComplete.floating,
-                  child: TextFormField(
-                    controller: fadeController,
-                    decoration: decoration,
-                    readOnly: true,
-                    style: fadeTextStyle,
-                    maxLines: maxLines,
-                    minLines: minLines,
-                  ),
-                ),
-                fieldViewBuilder(
-                  context,
-                  controller,
-                  focusNode,
-                  () {
-                    controller.text = fadeController.text;
-                    onFieldSubmitted();
-                  },
-                  decoration,
-                  maxLines,
-                  minLines,
-                ),
-              ],
-            );
-          },
-          optionsViewBuilder: (context, onSelect, options) {
-            Future.delayed(Duration.zero, () {
-              fadeController.text = displayStringForOption(options.first);
-            });
+           return optionResult;
+         },
+         fieldViewBuilder: (context, controller, focusNode, onFieldSubmitted) {
+           return Stack(
+             key: rawKey,
+             children: [
+               Offstage(
+                 offstage: typeAutoComplete == TypeAutoComplete.floating,
+                 child: TextFormField(
+                   controller: fadeController,
+                   decoration: decoration,
+                   readOnly: true,
+                   style: fadeTextStyle,
+                   maxLines: maxLines,
+                   minLines: minLines,
+                 ),
+               ),
+               fieldViewBuilder(
+                 context,
+                 controller,
+                 focusNode,
+                 () {
+                   controller.text = fadeController.text;
+                   onFieldSubmitted();
+                 },
+                 decoration,
+                 maxLines,
+                 minLines,
+               ),
+             ],
+           );
+         },
+         optionsViewBuilder: (context, onSelect, options) {
+           Future.delayed(Duration.zero, () {
+             fadeController.text = displayStringForOption(options.first);
+           });
 
-            return switch (typeAutoComplete) {
-              TypeAutoComplete.fade => const SizedBox.shrink(),
-              _ => AutoCompletePlusOptions(
-                  displayStringForOption: displayStringForOption,
-                  onSelected: onSelect,
-                  options: options,
-                  maxOptionsHeight: optionsMaxHeight,
-                  fadeController: fadeController,
-                  optionsBoxDecorations: optionsBoxDecorations,
-                  rawKey: rawKey,
-                  optionsViewOpenDirection: optionsViewOpenDirection,
-                  optionsViewBuilder: optionsViewBuilder as Widget Function(
-                      BuildContext, Object)?,
-                ),
-            };
-          },
-        );
+           return switch (typeAutoComplete) {
+             TypeAutoComplete.fade => const SizedBox.shrink(),
+             _ => AutoCompletePlusOptions(
+               displayStringForOption: displayStringForOption,
+               onSelected: onSelect,
+               options: options,
+               maxOptionsHeight: optionsMaxHeight,
+               fadeController: fadeController,
+               optionsBoxDecorations: optionsBoxDecorations,
+               rawKey: rawKey,
+               optionsViewOpenDirection: optionsViewOpenDirection,
+               optionsViewBuilder:
+                   optionsViewBuilder as Widget Function(BuildContext, Object)?,
+             ),
+           };
+         },
+       );
 }
 
 class AutoCompletePlusOptions<T extends Object> extends StatelessWidget {
@@ -285,10 +274,7 @@ class AutoCompletePlusOptions<T extends Object> extends StatelessWidget {
 
   final Iterable<T> options;
   final double maxOptionsHeight;
-  final Widget Function(
-    BuildContext context,
-    T option,
-  )? optionsViewBuilder;
+  final Widget Function(BuildContext context, T option)? optionsViewBuilder;
 
   @override
   Widget build(BuildContext context) {
@@ -298,6 +284,7 @@ class AutoCompletePlusOptions<T extends Object> extends StatelessWidget {
       alignment: switch (optionsViewOpenDirection) {
         OptionsViewOpenDirection.up => Alignment.bottomLeft,
         OptionsViewOpenDirection.down => Alignment.topLeft,
+        OptionsViewOpenDirection.mostSpace => Alignment.topLeft,
       },
       child: Material(
         elevation: 4.0,
@@ -323,20 +310,20 @@ class AutoCompletePlusOptions<T extends Object> extends StatelessWidget {
                       final bool highlight =
                           AutocompleteHighlightedOption.of(context) == index;
                       if (highlight) {
-                        SchedulerBinding.instance.addPostFrameCallback(
-                            (Duration timeStamp) {
+                        SchedulerBinding.instance.addPostFrameCallback((
+                          Duration timeStamp,
+                        ) {
                           Scrollable.ensureVisible(context, alignment: 0.5);
                           fadeController.text = displayStringForOption(option);
                         }, debugLabel: 'AutoCompletePlusOptions.ensureVisible');
                       }
                       return optionsViewBuilder?.call(context, option) ??
                           Container(
-                            color:
-                                highlight ? Theme.of(context).focusColor : null,
+                            color: highlight
+                                ? Theme.of(context).focusColor
+                                : null,
                             padding: const EdgeInsets.all(16.0),
-                            child: Text(
-                              displayStringForOption(option),
-                            ),
+                            child: Text(displayStringForOption(option)),
                           );
                     },
                   ),
