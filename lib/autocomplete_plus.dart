@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -209,13 +210,32 @@ class _FadeInlineEditingController<T extends Object>
     );
   }
 
+  bool _remainderHidden = false;
+
+  /// Runs [action] while the field is laid out with only the typed text.
+  /// EditableText finds words and lines in the drawn text, so with the
+  /// remainder it would compute offsets that the typed text does not have.
+  Object? withoutRemainder(EditableTextState field, Object? Function() action) {
+    final RenderEditable editable = field.renderEditable;
+    _remainderHidden = true;
+    try {
+      editable.text = field.buildTextSpan();
+      // Lays out the new text now instead of in the next frame.
+      editable.getLocalRectForCaret(const TextPosition(offset: 0));
+      return action();
+    } finally {
+      _remainderHidden = false;
+      editable.text = field.buildTextSpan();
+    }
+  }
+
   @override
   TextSpan buildTextSpan({
     required BuildContext context,
     TextStyle? style,
     required bool withComposing,
   }) {
-    if (!hasVisibleRemainder) {
+    if (_remainderHidden || !hasVisibleRemainder) {
       return super.buildTextSpan(
         context: context,
         style: style,
@@ -259,6 +279,67 @@ class _FadeInlineEditingController<T extends Object>
       ],
     );
   }
+}
+
+/// Runs EditableText's own action for [T] without the drawn remainder.
+class _TypedTextAction<T extends Intent> extends ContextAction<T> {
+  _TypedTextAction(this._controller);
+
+  final _FadeInlineEditingController<Object> _controller;
+
+  @override
+  Object? invoke(T intent, [BuildContext? context]) {
+    final EditableTextState? field = context
+        ?.findAncestorStateOfType<EditableTextState>();
+    if (field == null || field.widget.controller != _controller) {
+      return callingAction?.invoke(intent);
+    }
+    return _controller.withoutRemainder(
+      field,
+      () => callingAction?.invoke(intent),
+    );
+  }
+
+  @override
+  bool isEnabled(T intent, [BuildContext? context]) =>
+      callingAction?.isEnabled(intent) ?? false;
+
+  @override
+  bool get isActionEnabled => callingAction?.isActionEnabled ?? false;
+
+  @override
+  bool consumesKey(T intent) => callingAction?.consumesKey(intent) ?? true;
+}
+
+/// The EditableText actions that find words or lines in the drawn text. The
+/// others only read the typed text. All stay overridable, so an app can still
+/// replace them.
+Map<Type, Action<Intent>> _typedTextActions(
+  BuildContext context,
+  _FadeInlineEditingController<Object> controller,
+) {
+  Action<T> action<T extends Intent>() => Action<T>.overridable(
+    context: context,
+    defaultAction: _TypedTextAction<T>(controller),
+  );
+  // callingAction needs the type that EditableText declares, which is the
+  // supertype for vertical moves.
+  return <Type, Action<Intent>>{
+    DeleteToNextWordBoundaryIntent: action<DeleteToNextWordBoundaryIntent>(),
+    DeleteToLineBreakIntent: action<DeleteToLineBreakIntent>(),
+    ExtendSelectionToNextWordBoundaryIntent:
+        action<ExtendSelectionToNextWordBoundaryIntent>(),
+    ExtendSelectionToNextWordBoundaryOrCaretLocationIntent:
+        action<ExtendSelectionToNextWordBoundaryOrCaretLocationIntent>(),
+    ExtendSelectionToLineBreakIntent:
+        action<ExtendSelectionToLineBreakIntent>(),
+    ExtendSelectionVerticallyToAdjacentLineIntent:
+        action<DirectionalCaretMovementIntent>(),
+    ExtendSelectionVerticallyToAdjacentPageIntent:
+        action<DirectionalCaretMovementIntent>(),
+    ExpandSelectionToLineBreakIntent:
+        action<ExpandSelectionToLineBreakIntent>(),
+  };
 }
 
 _OptionsEditingController? _requestsOf(TextEditingController controller) =>
@@ -551,23 +632,28 @@ class RawFadeAutoComplete<T extends Object> extends RawAutocomplete {
            final _OptionsEditingController? requests = _requestsOf(
              textEditingController,
            );
+           final _FadeInlineEditingController<T>? inline = _inlineFadeOf<T>(
+             textEditingController,
+           );
            return KeyedSubtree(
              key: rawKey,
-             child:
-                 requests == null || typeAutoComplete == TypeAutoComplete.fade
+             child: requests == null
                  ? field
                  : Actions(
                      actions: <Type, Action<Intent>>{
-                       DismissIntent: CallbackAction<DismissIntent>(
-                         onInvoke: (DismissIntent intent) {
-                           requests.dismissOptions();
-                           // RawAutocomplete closes the list.
-                           return Actions.invoke(
-                             rawKey.currentContext!,
-                             intent,
-                           );
-                         },
-                       ),
+                       if (inline != null)
+                         ..._typedTextActions(context, inline),
+                       if (typeAutoComplete != TypeAutoComplete.fade)
+                         DismissIntent: CallbackAction<DismissIntent>(
+                           onInvoke: (DismissIntent intent) {
+                             requests.dismissOptions();
+                             // RawAutocomplete closes the list.
+                             return Actions.invoke(
+                               rawKey.currentContext!,
+                               intent,
+                             );
+                           },
+                         ),
                      },
                      child: field,
                    ),
