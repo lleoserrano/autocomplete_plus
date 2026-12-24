@@ -314,6 +314,136 @@ void main() {
     expect(paintedRemainder(tester), 'pple');
   });
 
+  for (final mode in [TypeAutoComplete.floating, TypeAutoComplete.both]) {
+    final inline = mode == TypeAutoComplete.both;
+
+    testWidgets('${mode.name}: returning after Escape shows the late options', (
+      tester,
+    ) async {
+      await pump(tester, mode: mode);
+      await type(tester, 'a');
+      await complete(tester, 'a', ['apple', 'avocado']);
+      await type(tester, 'ap');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      await complete(tester, 'ap', ['apricot', 'apple']);
+      await blur(tester);
+      expect(list, findsNothing);
+      await refocus(tester);
+      expect(tester.widget<AutoCompletePlusOptions<String>>(list).options, [
+        'apricot',
+        'apple',
+      ]);
+      expect(editablePlainText(tester), inline ? 'apricot' : 'ap');
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(editablePlainText(tester), inline ? 'apple' : 'ap');
+      await submit(tester);
+      expect(editableController(tester).text, 'apple');
+      expect(picked, ['apple']);
+    });
+
+    testWidgets(
+      '${mode.name}: a tap selects the last option again when another one is '
+      'highlighted',
+      (tester) async {
+        final apricot = find.descendant(
+          of: list,
+          matching: find.text('apricot'),
+        );
+        await pump(tester, mode: mode);
+        await type(tester, 'a');
+        await complete(tester, 'a', ['apple', 'apricot']);
+        await tester.tap(apricot);
+        await tester.pumpAndSettle();
+        await type(tester, 'ap');
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+        await tester.pumpAndSettle();
+        expect(editablePlainText(tester), inline ? 'apple' : 'ap');
+        await tester.tap(apricot);
+        await tester.pumpAndSettle();
+        expect(picked, ['apricot', 'apricot']);
+        expect(editablePlainText(tester), 'apricot');
+        expect(list, findsNothing);
+      },
+    );
+
+    testWidgets(
+      '${mode.name}: Enter right after empty options selects nothing',
+      (tester) async {
+        await pump(tester, mode: mode);
+        await type(tester, 'ap');
+        await complete(tester, 'ap', ['apple']);
+        await submit(tester);
+        await type(tester, 'app');
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+        await tester.pumpAndSettle();
+        // Enter comes before the next frame, which removes the list.
+        pending['app']!.complete([]);
+        await tester.idle();
+        await submit(tester);
+        expect(picked, ['apple']);
+        expect(editablePlainText(tester), 'app');
+      },
+    );
+
+    for (final byTap in [false, true]) {
+      for (final clears in [false, true]) {
+        testWidgets('${mode.name}: the same option can be selected again by '
+            '${byTap ? 'a tap' : 'Enter'} while options load'
+            '${clears ? ', onSelected clears the field' : ''}', (tester) async {
+          Future<void> accept() async {
+            if (byTap) {
+              await tester.tap(
+                find.descendant(of: list, matching: find.text('apple')),
+              );
+              await tester.pumpAndSettle();
+            } else {
+              await submit(tester);
+            }
+          }
+
+          await pump(
+            tester,
+            mode: mode,
+            onSelected: (_) {
+              if (clears) {
+                editableController(tester).clear();
+              }
+            },
+          );
+          await type(tester, 'ap');
+          await complete(tester, 'ap', ['apple', 'apricot']);
+          await accept();
+          expect(picked, ['apple']);
+          final text = clears ? '' : 'apple';
+
+          await type(tester, 'app');
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+          await tester.pumpAndSettle();
+          expect(editablePlainText(tester), inline ? 'apple' : 'app');
+          await accept();
+          expect(picked, ['apple', 'apple']);
+          expect(editablePlainText(tester), text);
+          expect(list, findsNothing);
+
+          await complete(tester, 'app', ['applesauce']);
+          expect(editablePlainText(tester), text);
+          expect(list, findsNothing);
+          if (clears) {
+            await complete(tester, '', ['banana']);
+            expect(list, findsNothing);
+          }
+          await type(tester, 'b');
+          await complete(tester, 'b', ['banana']);
+          expect(tester.widget<AutoCompletePlusOptions<String>>(list).options, [
+            'banana',
+          ]);
+        });
+      }
+    }
+  }
+
   group('floating', () {
     Iterable<String> shown(WidgetTester tester) =>
         tester.widget<AutoCompletePlusOptions<String>>(list).options;

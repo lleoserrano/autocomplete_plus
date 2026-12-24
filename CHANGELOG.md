@@ -24,6 +24,7 @@
 - In `.fadeAndFloating`, closing the list (for example with Escape) also hides the inline suggestion.
 - In `.floating` and `.fadeAndFloating`, options that finish loading after Escape stay hidden until the user types, reopens the list or returns to the field. Flutter's own `Autocomplete` opens the list again.
 - Options that are still loading when a value is accepted are ignored, in all three constructors. Flutter's own `Autocomplete` shows them. Accepting a value does not request new options.
+- The option that was selected last can be selected again as soon as the text changes, also while new options are loading. Flutter's own `Autocomplete` ignores it until they arrive.
 - The inline suggestion is only drawn while the field has focus.
 - `optionsBuilder` no longer runs again when only the caret or the highlighted option changes.
 - `RawFadeAutoComplete` used directly with `TypeAutoComplete.fade` or `.both`: the suggestion is no longer drawn from `fadeController` (it still receives the suggested text). Only the controller that `AutoCompletePlus` creates draws the inline suggestion, so use `AutoCompletePlus.fade` or `.fadeAndFloating` to show it.

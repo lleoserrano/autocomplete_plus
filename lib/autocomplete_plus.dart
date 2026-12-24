@@ -21,6 +21,13 @@ class _OptionsEditingController extends TextEditingController {
 
   String? _lastOptionsText;
 
+  /// Returns the highlighted option. Null while the list is closed or changing.
+  Object? Function()? highlightedOption;
+
+  /// How many times an option was selected.
+  int get selectionCount => _selectionCount;
+  int _selectionCount = 0;
+
   /// Returns the id of a new options request, or null when [typed] did not
   /// change. RawAutocomplete calls its optionsBuilder on every controller
   /// notification, also when only the suggestion or the caret changed, and
@@ -43,6 +50,7 @@ class _OptionsEditingController extends TextEditingController {
   /// Holds results that are still loading, because the user dismissed the list.
   void dismissOptions() {
     _dismissal ??= Completer<void>();
+    highlightedOption = null;
   }
 
   /// Lets held results through, because the list is open again.
@@ -54,6 +62,8 @@ class _OptionsEditingController extends TextEditingController {
   void _onFocusChange() {
     if (_focusNode.hasFocus) {
       resumeOptions();
+    } else {
+      highlightedOption = null;
     }
   }
 
@@ -63,13 +73,20 @@ class _OptionsEditingController extends TextEditingController {
     super.dispose();
   }
 
-  /// Records the text of a selected option. RawAutocomplete compares later
-  /// changes with it, even when `onSelected` changes the field again. Requests
-  /// that are still loading no longer count.
-  void applySelection(String selectedText) {
-    _lastOptionsText = selectedText;
+  /// Puts the text of a selected option in the field. It is not typed text, so
+  /// it requests no options, and requests that are still loading no longer
+  /// count. RawAutocomplete compares later changes with this text too, even
+  /// when `onSelected` changes the field again.
+  void select(String label) {
+    _lastOptionsText = label;
+    value = TextEditingValue(
+      text: label,
+      selection: TextSelection.collapsed(offset: label.length),
+    );
     _optionsCallSeq++;
+    _selectionCount++;
     _dismissal = null;
+    highlightedOption = null;
   }
 }
 
@@ -124,8 +141,8 @@ class _FadeInlineEditingController<T extends Object>
   }
 
   @override
-  void applySelection(String selectedText) {
-    super.applySelection(selectedText);
+  void select(String label) {
+    super.select(label);
     clearSuggestion();
   }
 
@@ -162,13 +179,7 @@ class _FadeInlineEditingController<T extends Object>
     if (!hasVisibleRemainder || suggestion == null) {
       return false;
     }
-    // The accepted text is not typed text, so it requests no options.
-    _lastOptionsText = suggestion;
-    value = TextEditingValue(
-      text: suggestion,
-      selection: TextSelection.collapsed(offset: suggestion.length),
-    );
-    applySelection(suggestion);
+    select(suggestion);
     return true;
   }
 
@@ -412,11 +423,7 @@ class _AutoCompletePlusState<T extends Object>
       focusNode: _mainFocusNode,
       onSelected: (T option) {
         final String label = widget.displayStringForOption(option);
-        _mainController.text = label;
-        _mainController.selection = TextSelection.collapsed(
-          offset: label.length,
-        );
-        _mainController.applySelection(label);
+        _mainController.select(label);
         _fadeController.text = label;
         widget.onSelected?.call(option);
       },
@@ -489,6 +496,7 @@ class RawFadeAutoComplete<T extends Object> extends RawAutocomplete {
              if (!requests.isCurrentOptionsCall(generation)) {
                return _ignoredOptions<T>();
              }
+             requests.highlightedOption = null;
            }
            // The field was removed while the options were loading.
            if (rawKey.currentContext == null) {
@@ -508,7 +516,13 @@ class RawFadeAutoComplete<T extends Object> extends RawAutocomplete {
                textEditingController,
              );
              if (inline == null || typeAutoComplete != TypeAutoComplete.fade) {
-               onFieldSubmitted();
+               _selectFromList<T>(
+                 rawKey: rawKey,
+                 controller: textEditingController,
+                 displayStringForOption: displayStringForOption,
+                 select: onFieldSubmitted,
+                 onSelected: onSelected,
+               );
                return;
              }
              // There is no visible list, so only a drawn suggestion counts.
@@ -568,10 +582,28 @@ class RawFadeAutoComplete<T extends Object> extends RawAutocomplete {
              textEditingController,
            );
            // This only runs while the list is open.
-           _requestsOf(textEditingController)?.resumeOptions();
+           _requestsOf(textEditingController)
+             ?..resumeOptions()
+             ..highlightedOption = () => context.mounted
+                 ? options.elementAt(
+                     context
+                         .getInheritedWidgetOfExactType<
+                           AutocompleteHighlightedOption
+                         >()!
+                         .notifier!
+                         .value,
+                   )
+                 : null;
            return AutoCompletePlusOptions<T>(
              displayStringForOption: displayStringForOption,
-             onSelected: (T option) => onSelect(option),
+             onSelected: (T option) => _selectFromList<T>(
+               rawKey: rawKey,
+               controller: textEditingController,
+               displayStringForOption: displayStringForOption,
+               tapped: option,
+               select: () => onSelect(option),
+               onSelected: onSelected,
+             ),
              options: options.cast<T>(),
              maxOptionsHeight: optionsMaxHeight,
              fadeController: fadeController,
@@ -586,6 +618,38 @@ class RawFadeAutoComplete<T extends Object> extends RawAutocomplete {
            );
          },
        );
+}
+
+/// Runs RawAutocomplete's [select]. It ignores the option that was selected
+/// last until new options arrive, also when the text changed in the meantime.
+/// In that case this selects the [tapped] or highlighted option itself.
+void _selectFromList<T extends Object>({
+  required GlobalKey rawKey,
+  required TextEditingController controller,
+  required AutocompleteOptionToString<T> displayStringForOption,
+  required VoidCallback select,
+  required AutocompleteOnSelected<T> onSelected,
+  T? tapped,
+}) {
+  final _OptionsEditingController? requests = _requestsOf(controller);
+  final Object? highlighted = requests?.highlightedOption?.call();
+  final int? selectionCount = requests?.selectionCount;
+  select();
+  if (requests == null ||
+      highlighted == null ||
+      requests.selectionCount != selectionCount) {
+    return;
+  }
+  final T option = tapped ?? highlighted as T;
+  if (controller.text == displayStringForOption(option)) {
+    return;
+  }
+  // RawAutocomplete closes its list.
+  Actions.invoke(rawKey.currentContext!, const DismissIntent());
+  onSelected(option);
+  // Like after its own selection, the list stays closed when onSelected
+  // changes the text.
+  requests.dismissOptions();
 }
 
 /// Never completes, so RawAutocomplete keeps its options and its list as is.
