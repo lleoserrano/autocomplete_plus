@@ -67,9 +67,14 @@ class _FadeInlineEditingController<T extends Object>
     }
   }
 
+  /// Records the text of a selected option. RawAutocomplete compares later
+  /// changes with it, even when `onSelected` changes the field again.
+  void applySelection(String selectedText) {
+    _lastOptionsText = selectedText;
+    clearSuggestion();
+  }
+
   void clearSuggestion() {
-    // Only a text change asks for options again.
-    _lastOptionsText = text;
     if (_suggestionOption != null) {
       _suggestionOption = null;
       notifyListeners();
@@ -345,8 +350,9 @@ class _AutoCompletePlusState<T extends Object>
           offset: label.length,
         );
         if (_usesInlineFade) {
-          (_mainController as _FadeInlineEditingController<T>)
-              .clearSuggestion();
+          (_mainController as _FadeInlineEditingController<T>).applySelection(
+            label,
+          );
         }
         _fadeController.text = label;
         widget.onSelected?.call(option);

@@ -208,6 +208,45 @@ void main() {
     expect(paintedRemainder(tester), 'le');
   });
 
+  testWidgets('list reopens after onSelected clears the field', (tester) async {
+    final calls = <String>[];
+    await pump(
+      tester,
+      AutoCompletePlus<String>.fadeAndFloating(
+        optionsBuilder: (value) {
+          calls.add(value.text);
+          return const [
+            'apple',
+            'apricot',
+            'banana',
+          ].where((o) => o.startsWith(value.text));
+        },
+        fadeTextStyle: grey,
+        onSelected: (_) => editableController(tester).clear(),
+      ),
+    );
+    final list = find.byType(AutoCompletePlusOptions<String>);
+    await tester.tap(field);
+    await tester.pumpAndSettle();
+    await type(tester, 'ap');
+    await tester.tap(find.descendant(of: list, matching: find.text('apple')));
+    await tester.pumpAndSettle();
+    expect(editableController(tester).text, isEmpty);
+    expect(list, findsNothing);
+
+    calls.clear();
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    await tester.tap(field);
+    await tester.pumpAndSettle();
+    expect(tester.widget<AutoCompletePlusOptions<String>>(list).options, [
+      'apple',
+      'apricot',
+      'banana',
+    ]);
+    expect(calls, ['']);
+  });
+
   testWidgets('mouse drag over the remainder selects only typed text', (
     tester,
   ) async {
