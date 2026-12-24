@@ -51,10 +51,62 @@ Rect _globalBounds(WidgetTester tester, Finder finder) {
   return origin & box.size;
 }
 
-Finder _optionsListMaterial() => find.descendant(
-  of: find.byWidgetPredicate((widget) => widget is AutoCompletePlusOptions),
-  matching: find.byType(Material),
-);
+Finder _optionsPanel() =>
+    find.byWidgetPredicate((widget) => widget is AutoCompletePlusOptions);
+
+Finder _optionsListMaterial() =>
+    find.descendant(of: _optionsPanel(), matching: find.byType(Material));
+
+Finder _listOptionText(String label) =>
+    find.descendant(of: _optionsPanel(), matching: find.text(label));
+
+void _expectListGeometryMatchesField(
+  WidgetTester tester, {
+  required bool opensDown,
+  TextDirection textDirection = TextDirection.ltr,
+}) {
+  final field = _globalBounds(tester, find.byWidget(_mainField(tester)));
+  final list = _globalBounds(tester, _optionsListMaterial());
+  expect(list.width, closeTo(field.width, 1));
+  if (textDirection == TextDirection.ltr) {
+    expect(list.left, closeTo(field.left, 1));
+  } else {
+    expect(list.right, closeTo(field.right, 1));
+  }
+  if (opensDown) {
+    expect(list.top, closeTo(field.bottom, 8));
+  } else {
+    expect(list.bottom, closeTo(field.top, 8));
+  }
+}
+
+Future<void> _pumpFloatingWithTextDirection(
+  WidgetTester tester, {
+  required TextDirection textDirection,
+  required OptionsViewOpenDirection direction,
+  required Iterable<String> Function(TextEditingValue) optionsBuilder,
+}) async {
+  final widget = AutoCompletePlus<String>.floating(
+    optionsBuilder: optionsBuilder,
+    optionsViewOpenDirection: direction,
+    optionsMaxHeight: 120,
+  );
+  tester.view.physicalSize = const Size(400, 500);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  final padded = Padding(padding: const EdgeInsets.all(24), child: widget);
+  await tester.pumpWidget(
+    MaterialApp(
+      home: Scaffold(
+        body: Directionality(
+          textDirection: textDirection,
+          child: Column(children: [padded, const Spacer()]),
+        ),
+      ),
+    ),
+  );
+  await tester.pump();
+}
 
 Future<void> _pumpMostSpaceNearViewportEdge(
   WidgetTester tester, {
@@ -138,7 +190,9 @@ void main() {
       expect(paintedRemainder(tester), 'ple');
     });
 
-    testWidgets('no match clears fade suggestion', (tester) async {
+    testWidgets('no match clears fade suggestion after a prior match', (
+      tester,
+    ) async {
       await _pumpField(
         tester,
         AutoCompletePlus<String>.fade(
@@ -146,6 +200,8 @@ void main() {
           fadeTextStyle: const TextStyle(color: Colors.grey),
         ),
       );
+      await _enterText(tester, 'ap');
+      expect(paintedRemainder(tester), 'ple');
       await _enterText(tester, 'zzz');
       expect(_mainField(tester).controller!.text, 'zzz');
       expect(hasPaintedRemainder(tester), isFalse);
@@ -258,7 +314,7 @@ void main() {
   });
 
   group('AutoCompletePlus.fadeAndFloating', () {
-    testWidgets('shows fade and floating list together', (tester) async {
+    testWidgets('shows option row inside floating list', (tester) async {
       await _pumpField(
         tester,
         AutoCompletePlus<String>.fadeAndFloating(
@@ -267,7 +323,155 @@ void main() {
         ),
       );
       await _enterText(tester, 'app');
-      expect(find.text('apple'), findsWidgets);
+      expect(_listOptionText('apple'), findsOneWidget);
+    });
+
+    testWidgets('tap second list option updates text and onSelected once', (
+      tester,
+    ) async {
+      String? picked;
+      var count = 0;
+      await _pumpField(
+        tester,
+        AutoCompletePlus<String>.fadeAndFloating(
+          optionsBuilder: syncOptions,
+          fadeTextStyle: const TextStyle(color: Colors.grey),
+          onSelected: (v) {
+            count++;
+            picked = v;
+          },
+        ),
+      );
+      await _enterText(tester, 'a');
+      await tester.tap(_listOptionText('apricot'));
+      await tester.pump();
+      expect(picked, 'apricot');
+      expect(count, 1);
+      expect(_mainField(tester).controller!.text, 'apricot');
+    });
+
+    testWidgets('Enter with suggestion fills text and calls onSelected once', (
+      tester,
+    ) async {
+      var selected = 0;
+      await _pumpField(
+        tester,
+        AutoCompletePlus<String>.fadeAndFloating(
+          optionsBuilder: syncOptions,
+          fadeTextStyle: const TextStyle(color: Colors.grey),
+          onSelected: (_) => selected++,
+        ),
+      );
+      await _enterText(tester, 'app');
+      await _submitField(tester);
+      expect(_mainField(tester).controller!.text, 'apple');
+      expect(selected, 1);
+    });
+
+    testWidgets('no match clears list after a prior suggestion', (
+      tester,
+    ) async {
+      await _pumpField(
+        tester,
+        AutoCompletePlus<String>.fadeAndFloating(
+          optionsBuilder: syncOptions,
+          fadeTextStyle: const TextStyle(color: Colors.grey),
+        ),
+      );
+      await _enterText(tester, 'ap');
+      expect(_listOptionText('apple'), findsOneWidget);
+      await _enterText(tester, 'zzz');
+      expect(_listOptionText('apple'), findsNothing);
+    });
+
+    testWidgets('tap list option calls onSelected with same object', (
+      tester,
+    ) async {
+      final alan = _User('alan');
+      final albert = _User('albert');
+      _User? picked;
+      await _pumpField(
+        tester,
+        AutoCompletePlus<_User>.fadeAndFloating(
+          optionsBuilder: (value) => value.text.isEmpty
+              ? const []
+              : [
+                  alan,
+                  albert,
+                ].where((u) => u.label.startsWith(value.text)).toList(),
+          displayStringForOption: (u) => u.label,
+          fadeTextStyle: const TextStyle(color: Colors.grey),
+          onSelected: (u) => picked = u,
+        ),
+      );
+      await _enterText(tester, 'al');
+      await tester.tap(_listOptionText('albert'));
+      await tester.pump();
+      expect(identical(picked, albert), isTrue);
+      expect(_mainField(tester).controller!.text, 'albert');
+    });
+
+    testWidgets('displayStringForOption with non-String T in list', (
+      tester,
+    ) async {
+      final users = [_User('neo')];
+      await _pumpField(
+        tester,
+        AutoCompletePlus<_User>.fadeAndFloating(
+          optionsBuilder: (value) => value.text.isEmpty
+              ? const []
+              : users.where((u) => u.label.startsWith(value.text)),
+          displayStringForOption: (u) => u.label,
+          fadeTextStyle: const TextStyle(color: Colors.grey),
+        ),
+      );
+      await _enterText(tester, 'n');
+      expect(_listOptionText('neo'), findsOneWidget);
+    });
+
+    testWidgets('async optionsBuilder shows list options', (tester) async {
+      await _pumpField(
+        tester,
+        AutoCompletePlus<String>.fadeAndFloating(
+          optionsBuilder: (value) async {
+            await Future<void>.delayed(const Duration(milliseconds: 20));
+            return syncOptions(value);
+          },
+          fadeTextStyle: const TextStyle(color: Colors.grey),
+        ),
+      );
+      await _enterText(tester, 'app');
+      await tester.pump(const Duration(milliseconds: 30));
+      expect(_listOptionText('apple'), findsOneWidget);
+    });
+
+    testWidgets('custom fieldViewBuilder is used', (tester) async {
+      await _pumpField(
+        tester,
+        AutoCompletePlus<String>.fadeAndFloating(
+          optionsBuilder: syncOptions,
+          fadeTextStyle: const TextStyle(color: Colors.grey),
+          fieldViewBuilder:
+              (
+                context,
+                controller,
+                focusNode,
+                onFieldSubmitted,
+                decoration,
+                maxLines,
+                minLines,
+              ) {
+                return TextFormField(
+                  key: const Key('both-custom'),
+                  controller: controller,
+                  focusNode: focusNode,
+                  onFieldSubmitted: (_) => onFieldSubmitted(),
+                  decoration: decoration,
+                );
+              },
+        ),
+      );
+      expect(find.byKey(const Key('both-custom')), findsOneWidget);
     });
 
     testWidgets('Enter without suggestion keeps typed text', (tester) async {
@@ -360,9 +564,7 @@ void main() {
         optionsBuilder: syncOptions,
       );
       await _enterText(tester, 'a');
-      final field = _globalBounds(tester, find.byWidget(_mainField(tester)));
-      final list = _globalBounds(tester, _optionsListMaterial());
-      expect(list.top, closeTo(field.bottom, 8));
+      _expectListGeometryMatchesField(tester, opensDown: true);
     });
 
     testWidgets('opens up: list touches above field', (tester) async {
@@ -373,9 +575,39 @@ void main() {
         optionsBuilder: syncOptions,
       );
       await _enterText(tester, 'a');
+      _expectListGeometryMatchesField(tester, opensDown: false);
+    });
+
+    testWidgets('RTL list width and right edge match field', (tester) async {
+      await _pumpFloatingWithTextDirection(
+        tester,
+        textDirection: TextDirection.rtl,
+        direction: OptionsViewOpenDirection.down,
+        optionsBuilder: syncOptions,
+      );
+      await _enterText(tester, 'a');
+      _expectListGeometryMatchesField(
+        tester,
+        opensDown: true,
+        textDirection: TextDirection.rtl,
+      );
+    });
+
+    testWidgets('fadeAndFloating list width matches field', (tester) async {
+      await _pumpField(
+        tester,
+        AutoCompletePlus<String>.fadeAndFloating(
+          optionsBuilder: syncOptions,
+          fadeTextStyle: const TextStyle(color: Colors.grey),
+          optionsMaxHeight: 120,
+        ),
+      );
+      tester.view.physicalSize = const Size(400, 500);
+      await _enterText(tester, 'a');
       final field = _globalBounds(tester, find.byWidget(_mainField(tester)));
       final list = _globalBounds(tester, _optionsListMaterial());
-      expect(list.bottom, closeTo(field.top, 8));
+      expect(list.width, closeTo(field.width, 1));
+      expect(list.left, closeTo(field.left, 1));
     });
 
     testWidgets('mostSpace near top opens down and list touches field', (

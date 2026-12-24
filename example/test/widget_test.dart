@@ -16,9 +16,10 @@ void main() {
       find.text('Fade and Floating Personalized (UserModel)'),
       findsOneWidget,
     );
+    expect(find.text('Fade Big (String) BETA - do not use!'), findsOneWidget);
     expect(
       find.byWidgetPredicate((widget) => widget is AutoCompletePlus),
-      findsWidgets,
+      findsNWidgets(5),
     );
   });
 }
