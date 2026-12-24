@@ -265,4 +265,72 @@ void main() {
     expect(controller.selection.end, 2);
     expect(editablePlainText(tester).length, greaterThan(2));
   });
+
+  testWidgets('keyboard highlight changes the painted remainder', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      AutoCompletePlus<String>.fadeAndFloating(
+        optionsBuilder: syncOptions,
+        fadeTextStyle: const TextStyle(color: Colors.grey),
+      ),
+    );
+    await tester.enterText(find.byType(TextFormField), 'a');
+    await tester.pumpAndSettle();
+    expect(paintedRemainder(tester), 'pple');
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expect(paintedRemainder(tester), 'pricot');
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pumpAndSettle();
+    expect(paintedRemainder(tester), 'pple');
+  });
+
+  testWidgets('remainder matches the option Enter selects after more typing', (
+    tester,
+  ) async {
+    final picked = <String>[];
+    await _pump(
+      tester,
+      AutoCompletePlus<String>.fadeAndFloating(
+        optionsBuilder: syncOptions,
+        fadeTextStyle: const TextStyle(color: Colors.grey),
+        onSelected: picked.add,
+      ),
+    );
+    final field = find.byType(TextFormField);
+    await tester.enterText(field, 'a');
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    await tester.enterText(field, 'ap');
+    await tester.pumpAndSettle();
+    expect(paintedRemainder(tester), 'ricot');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(picked, ['apricot']);
+  });
+
+  testWidgets('suggestion returns when the text before a selection is retyped', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      AutoCompletePlus<String>.fadeAndFloating(
+        optionsBuilder: syncOptions,
+        fadeTextStyle: const TextStyle(color: Colors.grey),
+      ),
+    );
+    final field = find.byType(TextFormField);
+    await tester.enterText(field, 'ap');
+    await tester.pumpAndSettle();
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(editableController(tester).text, 'apple');
+    await tester.showKeyboard(field);
+    await tester.enterText(field, 'ap');
+    await tester.pumpAndSettle();
+    expect(paintedRemainder(tester), 'ple');
+  });
 }

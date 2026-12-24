@@ -22,7 +22,19 @@ class _FadeInlineEditingController<T extends Object>
   int _latestOptionsGeneration = 0;
   int _optionsCallSeq = 0;
 
-  int nextOptionsCallId() => ++_optionsCallSeq;
+  String? _lastOptionsText;
+
+  /// Returns the id of a new options request, or null when [typed] did not
+  /// change. RawAutocomplete calls its optionsBuilder on every controller
+  /// notification, also when only the highlighted option changed; like
+  /// RawAutocomplete itself, ignore those results.
+  int? beginOptionsCall(String typed) {
+    if (typed == _lastOptionsText) {
+      return null;
+    }
+    _lastOptionsText = typed;
+    return ++_optionsCallSeq;
+  }
 
   void updateAppearance({
     required TextStyle fadeTextStyle,
@@ -59,6 +71,7 @@ class _FadeInlineEditingController<T extends Object>
   }
 
   void clearSuggestion() {
+    _lastOptionsText = null;
     if (_suggestionOption != null) {
       _suggestionOption = null;
       notifyListeners();
@@ -385,16 +398,16 @@ class RawFadeAutoComplete<T extends Object> extends RawAutocomplete {
          optionsBuilder: (textEditingValue) async {
            final _FadeInlineEditingController<T>? inline =
                inlineFadeController;
-           final int generation =
-               inline?.nextOptionsCallId() ?? 0;
+           final int? generation = inline?.beginOptionsCall(
+             textEditingValue.text,
+           );
            final Iterable<T> built = await optionsBuilder(textEditingValue);
            final List<T> optionList = built is List<T>
                ? built
                : built.toList(growable: false);
-           inline?.applyOptions(
-             optionList,
-             generation: generation,
-           );
+           if (generation != null) {
+             inline?.applyOptions(optionList, generation: generation);
+           }
            if (optionList.isEmpty) {
              fadeController.clear();
            } else {
