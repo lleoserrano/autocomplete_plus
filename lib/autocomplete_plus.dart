@@ -210,22 +210,28 @@ class _FadeInlineEditingController<T extends Object>
     );
   }
 
-  bool _remainderHidden = false;
-
-  /// Runs [action] while the field is laid out with only the typed text.
+  /// Runs [action] while the field is laid out without the remainder.
   /// EditableText finds words and lines in the drawn text, so with the
   /// remainder it would compute offsets that the typed text does not have.
   Object? withoutRemainder(EditableTextState field, Object? Function() action) {
     final RenderEditable editable = field.renderEditable;
-    _remainderHidden = true;
+    final InlineSpan? drawn = editable.text;
+    // Uses the span of the last frame, not a new one: until the next frame,
+    // EditableText also works with the text and selection of the last frame.
+    if (drawn is! TextSpan || drawn.children?.lastOrNull is! _RemainderSpan) {
+      return action();
+    }
     try {
-      editable.text = field.buildTextSpan();
+      editable.text = drawn.children!.first;
       // Lays out the new text now instead of in the next frame.
       editable.getLocalRectForCaret(const TextPosition(offset: 0));
       return action();
     } finally {
-      _remainderHidden = false;
-      editable.text = field.buildTextSpan();
+      if (hasVisibleRemainder) {
+        editable.text = drawn;
+        // The action scrolled to the caret of the text without the remainder.
+        field.bringIntoView(selection.extent);
+      }
     }
   }
 
@@ -235,50 +241,31 @@ class _FadeInlineEditingController<T extends Object>
     TextStyle? style,
     required bool withComposing,
   }) {
-    if (_remainderHidden || !hasVisibleRemainder) {
-      return super.buildTextSpan(
-        context: context,
-        style: style,
-        withComposing: withComposing,
-      );
-    }
-
-    final String suggestion = suggestionText!;
-    final String remainder = suggestion.substring(text.length);
-    final TextSpan remainderSpan = TextSpan(
-      text: remainder,
-      // Screen readers must not read the suggestion as typed text.
-      semanticsLabel: '',
-      style: _fadeTextStyle,
+    final TextSpan typed = super.buildTextSpan(
+      context: context,
+      style: style,
+      withComposing: withComposing,
     );
-
-    if (!withComposing || !value.isComposingRangeValid) {
-      return TextSpan(
-        style: style,
-        children: [
-          TextSpan(text: text),
-          remainderSpan,
-        ],
-      );
+    if (!hasVisibleRemainder) {
+      return typed;
     }
-
-    final TextStyle composingStyle =
-        style?.merge(const TextStyle(decoration: TextDecoration.underline)) ??
-        const TextStyle(decoration: TextDecoration.underline);
-
     return TextSpan(
       style: style,
       children: [
-        TextSpan(text: value.composing.textBefore(value.text)),
-        TextSpan(
-          style: composingStyle,
-          text: value.composing.textInside(value.text),
+        typed,
+        _RemainderSpan(
+          text: suggestionText!.substring(text.length),
+          style: _fadeTextStyle,
         ),
-        TextSpan(text: value.composing.textAfter(value.text)),
-        remainderSpan,
       ],
     );
   }
+}
+
+/// The untyped rest of a suggestion. Screen readers must not read it as typed
+/// text.
+class _RemainderSpan extends TextSpan {
+  const _RemainderSpan({super.text, super.style}) : super(semanticsLabel: '');
 }
 
 /// Runs EditableText's own action for [T] without the drawn remainder.
@@ -291,7 +278,7 @@ class _TypedTextAction<T extends Intent> extends ContextAction<T> {
   Object? invoke(T intent, [BuildContext? context]) {
     final EditableTextState? field = context
         ?.findAncestorStateOfType<EditableTextState>();
-    if (field == null || field.widget.controller != _controller) {
+    if (field == null) {
       return callingAction?.invoke(intent);
     }
     return _controller.withoutRemainder(

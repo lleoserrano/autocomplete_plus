@@ -287,7 +287,104 @@ void main() {
         await _press(tester, left);
         await _press(tester, [_ctrl, _delete]);
       },
+      'Backspace and Up in one frame': () async {
+        await _press(tester, [LogicalKeyboardKey.backspace]);
+        await _press(tester, up);
+      },
+      'Delete word and Down in one frame': () async {
+        await _press(tester, [_alt, LogicalKeyboardKey.backspace]);
+        await _press(tester, [_shift, LogicalKeyboardKey.arrowDown]);
+      },
     });
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+  testWidgets('two keys in one frame act like in an ordinary field with '
+      'and without a suggestion', (tester) async {
+    const backspace = LogicalKeyboardKey.backspace;
+    const pairs = <(String, _Keys, _Keys)>[
+      ('ap', [_alt, backspace], [_shift, LogicalKeyboardKey.arrowDown]),
+      ('ab\ncd\nef', [backspace], [_shift, LogicalKeyboardKey.arrowUp]),
+    ];
+    Future<List<(String, int, int)>> run({required bool suggestion}) async {
+      final results = <(String, int, int)>[];
+      for (final (String text, _Keys first, _Keys second) in pairs) {
+        await _type(tester, text);
+        expect(hasPaintedRemainder(tester), suggestion);
+        await _press(tester, first);
+        await _press(tester, second);
+        expect(tester.takeException(), isNull, reason: text);
+        results.add(_state(tester));
+        await tester.pump();
+      }
+      return results;
+    }
+
+    await _pump(tester, _ordinary(5));
+    final List<(String, int, int)> expected = await run(suggestion: false);
+    for (final suggestion in <bool>[false, true]) {
+      await _pump(
+        tester,
+        AutoCompletePlus<String>.fade(
+          optionsBuilder: (value) => <String>[
+            if (suggestion && value.text.isNotEmpty)
+              for (final (String text, _, _) in pairs)
+                if (text.startsWith(value.text)) '${text}ple',
+          ],
+          fadeTextStyle: _fadeStyle,
+          maxLines: 5,
+        ),
+      );
+      expect(
+        await run(suggestion: suggestion),
+        expected,
+        reason: 'suggestion: $suggestion',
+      );
+    }
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+  testWidgets('the caret stays visible in long right-to-left text', (
+    tester,
+  ) async {
+    const text = 'the quick brown fox jumps over the la';
+    await _pump(
+      tester,
+      Directionality(
+        textDirection: TextDirection.rtl,
+        child: AutoCompletePlus<String>.fade(
+          optionsBuilder: (_) => const <String>['${text}zy dog and runs away'],
+          fadeTextStyle: _fadeStyle,
+        ),
+      ),
+    );
+    final RenderEditable field = tester.allRenderObjects
+        .whereType<RenderEditable>()
+        .single;
+    void expectVisibleCaret(String reason) {
+      final Rect caret = field.getLocalRectForCaret(
+        const TextPosition(offset: text.length),
+      );
+      expect(
+        caret.center.dx,
+        inInclusiveRange(0, field.size.width),
+        reason: reason,
+      );
+    }
+
+    await _type(tester, text);
+    await tester.pumpAndSettle();
+    expect(hasPaintedRemainder(tester), isTrue);
+    expectVisibleCaret('before the keys');
+    for (final _Keys keys in <_Keys>[
+      [_end],
+      [_ctrl, _right],
+      [_shift, LogicalKeyboardKey.arrowDown],
+      [_shift, LogicalKeyboardKey.pageDown],
+    ]) {
+      await _press(tester, keys);
+      await tester.pumpAndSettle();
+      expect(_state(tester), (text, text.length, text.length));
+      expectVisibleCaret(_name(keys));
+    }
   }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
   testWidgets('macOS text commands act like in an ordinary field', (
