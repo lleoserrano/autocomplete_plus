@@ -66,6 +66,8 @@ class _OptionsEditingController extends TextEditingController {
   void _onFocusChange() {
     if (_focusNode.hasFocus) {
       resumeOptions();
+    } else {
+      highlightedOption = null;
     }
   }
 

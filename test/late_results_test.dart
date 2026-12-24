@@ -387,6 +387,66 @@ void main() {
       },
     );
 
+    testWidgets(
+      '${mode.name}: submitting right after the field lost focus keeps a '
+      'dialog open',
+      (tester) async {
+        late void Function() submitField;
+        TextFormField buildField(
+          BuildContext _,
+          TextEditingController controller,
+          FocusNode focusNode,
+          void Function() onFieldSubmitted,
+          InputDecoration? _,
+          int? _,
+          int? _,
+        ) {
+          submitField = onFieldSubmitted;
+          return TextFormField(controller: controller, focusNode: focusNode);
+        }
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showDialog<void>(
+                  context: context,
+                  builder: (_) => Dialog(
+                    child: inline
+                        ? AutoCompletePlus<String>.fadeAndFloating(
+                            optionsBuilder: load,
+                            fadeTextStyle: grey,
+                            fieldViewBuilder: buildField,
+                            onSelected: picked.add,
+                          )
+                        : AutoCompletePlus<String>.floating(
+                            optionsBuilder: load,
+                            fieldViewBuilder: buildField,
+                            onSelected: picked.add,
+                          ),
+                  ),
+                ),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('open'));
+        await tester.pumpAndSettle();
+        await type(tester, 'ap');
+        await complete(tester, 'ap', ['apple']);
+        expect(list, findsOneWidget);
+        // The submit comes before the next frame, which removes the list.
+        FocusManager.instance.primaryFocus!.unfocus();
+        await tester.idle();
+        submitField();
+        await tester.pumpAndSettle();
+        expect(field, findsOneWidget);
+        expect(editableController(tester).text, 'ap');
+        expect(picked, isEmpty);
+      },
+    );
+
     for (final byTap in [false, true]) {
       final how = byTap ? 'a tap' : 'Enter';
 
