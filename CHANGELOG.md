@@ -21,10 +21,11 @@
 
 - **Fade autocomplete:** one editable field; the suggestion suffix is drawn in `fadeTextStyle` instead of a second read-only field. Enter without a match keeps the typed text; Enter with an inline suggestion accepts it and calls `onSelected` once.
 - In `.fade`, Enter calls `onSelected` only when a suggestion is drawn. Before, it selected the first option even when nothing was shown.
-- In `.fadeAndFloating`, closing the list (for example with Escape) also hides the inline suggestion. Options that are still loading stay hidden until the user types, reopens the list or returns to the field.
-- In `.fade` and `.fadeAndFloating`, options that are still loading when a value is accepted are ignored, and accepting a value does not request new options.
+- In `.fadeAndFloating`, closing the list (for example with Escape) also hides the inline suggestion.
+- In `.floating` and `.fadeAndFloating`, options that finish loading after Escape stay hidden until the user types, reopens the list or returns to the field. Flutter's own `Autocomplete` opens the list again.
+- Options that are still loading when a value is accepted are ignored, in all three constructors. Flutter's own `Autocomplete` shows them. Accepting a value does not request new options.
 - The inline suggestion is only drawn while the field has focus.
-- In `.fade` and `.fadeAndFloating`, `optionsBuilder` no longer runs again when only the caret or the highlighted option changes.
+- `optionsBuilder` no longer runs again when only the caret or the highlighted option changes.
 - `RawFadeAutoComplete` used directly with `TypeAutoComplete.fade` or `.both`: the suggestion is no longer drawn from `fadeController` (it still receives the suggested text). Only the controller that `AutoCompletePlus` creates draws the inline suggestion, so use `AutoCompletePlus.fade` or `.fadeAndFloating` to show it.
 
 ### Changed (maintenance)
