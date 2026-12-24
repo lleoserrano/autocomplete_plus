@@ -5,6 +5,151 @@ import 'package:material_ui/material_ui.dart';
 
 enum TypeAutoComplete { fade, floating, both }
 
+/// Controller that paints the untyped suggestion suffix inside [EditableText].
+class FadeInlineEditingController<T extends Object>
+    extends TextEditingController {
+  FadeInlineEditingController({
+    required this.fadeTextStyle,
+    required this.displayStringForOption,
+  });
+
+  final TextStyle fadeTextStyle;
+  final String Function(T) displayStringForOption;
+
+  T? _suggestionOption;
+  int _latestOptionsGeneration = 0;
+
+  T? get suggestionOption => _suggestionOption;
+
+  String? get suggestionText => _suggestionOption == null
+      ? null
+      : displayStringForOption(_suggestionOption as T);
+
+  void applyOptions(Iterable<T> options, {required int generation}) {
+    if (generation < _latestOptionsGeneration) {
+      return;
+    }
+    _latestOptionsGeneration = generation;
+    final T? next = options.isEmpty ? null : options.first;
+    if (!identical(_suggestionOption, next) && (_suggestionOption != next)) {
+      _suggestionOption = next;
+      notifyListeners();
+    }
+  }
+
+  void applyHighlightedOption(T option) {
+    if (!identical(_suggestionOption, option)) {
+      _suggestionOption = option;
+      notifyListeners();
+    }
+  }
+
+  void clearSuggestion() {
+    if (_suggestionOption != null) {
+      _suggestionOption = null;
+      notifyListeners();
+    }
+  }
+
+  bool get hasVisibleRemainder {
+    final String? suggestion = suggestionText;
+    if (suggestion == null) {
+      return false;
+    }
+    final String typed = text;
+    if (typed.isEmpty) {
+      return false;
+    }
+    if (!selection.isCollapsed || selection.end != typed.length) {
+      return false;
+    }
+    return suggestion.length > typed.length &&
+        suggestion.toLowerCase().startsWith(typed.toLowerCase());
+  }
+
+  bool completeVisibleSuggestion() {
+    final String? suggestion = suggestionText;
+    if (!hasVisibleRemainder || suggestion == null) {
+      return false;
+    }
+    value = TextEditingValue(
+      text: suggestion,
+      selection: TextSelection.collapsed(offset: suggestion.length),
+    );
+    return true;
+  }
+
+  @override
+  set value(TextEditingValue newValue) {
+    super.value = _clampToTypedPortion(newValue);
+  }
+
+  TextEditingValue _clampToTypedPortion(TextEditingValue input) {
+    final String typed = input.text;
+    int cap(int offset) => offset.clamp(0, typed.length);
+    final TextRange composing = input.composing;
+    return TextEditingValue(
+      text: typed,
+      selection: TextSelection(
+        baseOffset: cap(input.selection.baseOffset),
+        extentOffset: cap(input.selection.extentOffset),
+      ),
+      composing: composing.isValid && composing.end <= typed.length
+          ? composing
+          : TextRange.empty,
+    );
+  }
+
+  @override
+  TextSpan buildTextSpan({
+    required BuildContext context,
+    TextStyle? style,
+    required bool withComposing,
+  }) {
+    if (!hasVisibleRemainder) {
+      return super.buildTextSpan(
+        context: context,
+        style: style,
+        withComposing: withComposing,
+      );
+    }
+
+    final String suggestion = suggestionText!;
+    final String remainder = suggestion.substring(text.length);
+    final TextSpan remainderSpan = TextSpan(
+      text: remainder,
+      style: fadeTextStyle,
+    );
+
+    if (!withComposing || !value.isComposingRangeValid) {
+      return TextSpan(
+        style: style,
+        children: [
+          TextSpan(text: text),
+          remainderSpan,
+        ],
+      );
+    }
+
+    final TextStyle composingStyle =
+        style?.merge(const TextStyle(decoration: TextDecoration.underline)) ??
+        const TextStyle(decoration: TextDecoration.underline);
+
+    return TextSpan(
+      style: style,
+      children: [
+        TextSpan(text: value.composing.textBefore(value.text)),
+        TextSpan(
+          style: composingStyle,
+          text: value.composing.textInside(value.text),
+        ),
+        TextSpan(text: value.composing.textAfter(value.text)),
+        remainderSpan,
+      ],
+    );
+  }
+}
+
 class AutoCompletePlus<T extends Object> extends StatefulWidget {
   final FutureOr<Iterable<T>> Function(TextEditingValue textEditingValue)
   optionsBuilder;
@@ -88,24 +233,27 @@ class _AutoCompletePlusState<T extends Object>
     extends State<AutoCompletePlus<T>> {
   final _rawKey = GlobalKey();
   final _fadeController = TextEditingController();
-  final _mainController = TextEditingController();
+  late final TextEditingController _mainController;
   final _mainFocusNode = FocusNode();
-
-  void _listenerClearFade() => _fadeController.clear();
+  late final bool _usesInlineFade;
 
   @override
   void initState() {
-    _mainFocusNode.addListener(_listenerClearFade);
+    _usesInlineFade = widget.typeAutoComplete != TypeAutoComplete.floating;
+    _mainController = _usesInlineFade
+        ? FadeInlineEditingController<T>(
+            fadeTextStyle: widget.fadeTextStyle,
+            displayStringForOption: widget.displayStringForOption,
+          )
+        : TextEditingController();
     super.initState();
   }
 
   @override
   void dispose() {
-    _mainFocusNode.removeListener(_listenerClearFade);
     _fadeController.dispose();
     _mainFocusNode.dispose();
     _mainController.dispose();
-    _rawKey.currentState?.dispose();
     super.dispose();
   }
 
@@ -142,9 +290,19 @@ class _AutoCompletePlusState<T extends Object>
       optionsMaxHeight: widget.optionsMaxHeight,
       textEditingController: _mainController,
       focusNode: _mainFocusNode,
-      onSelected: (option) async {
-        _fadeController.text = widget.displayStringForOption(option as T);
-        _mainController.text = widget.displayStringForOption(option);
+      inlineFadeController: _usesInlineFade
+          ? (_mainController as FadeInlineEditingController<T>)
+          : null,
+      onSelected: (T option) {
+        final String label = widget.displayStringForOption(option);
+        _mainController.text = label;
+        _mainController.selection = TextSelection.collapsed(
+          offset: label.length,
+        );
+        if (_usesInlineFade) {
+          (_mainController as FadeInlineEditingController<T>).clearSuggestion();
+        }
+        _fadeController.text = label;
         widget.onSelected?.call(option);
       },
       optionsBoxDecorations: widget.optionsBoxDecorations,
@@ -156,8 +314,8 @@ class _AutoCompletePlusState<T extends Object>
 }
 
 class RawFadeAutoComplete<T extends Object> extends RawAutocomplete {
-  RawFadeAutoComplete({
-    super.key,
+  factory RawFadeAutoComplete({
+    Key? key,
     required GlobalKey rawKey,
     BoxDecoration? optionsBoxDecorations,
     required FutureOr<Iterable<T>> Function(TextEditingValue textEditingValue)
@@ -179,69 +337,164 @@ class RawFadeAutoComplete<T extends Object> extends RawAutocomplete {
     required TextStyle fadeTextStyle,
     required TextEditingController fadeController,
     required TypeAutoComplete typeAutoComplete,
-    required super.displayStringForOption,
-    required super.onSelected,
+    required AutocompleteOptionToString<T> displayStringForOption,
+    required AutocompleteOnSelected<T> onSelected,
     required double optionsMaxHeight,
-    required super.textEditingController,
-    required super.focusNode,
+    required TextEditingController textEditingController,
+    required FocusNode focusNode,
+    required OptionsViewOpenDirection optionsViewOpenDirection,
+    required FadeInlineEditingController<T>? inlineFadeController,
+  }) {
+    final List<int> optionsGeneration = <int>[0];
+    return RawFadeAutoComplete<T>._(
+      key: key,
+      rawKey: rawKey,
+      optionsBoxDecorations: optionsBoxDecorations,
+      optionsBuilder: optionsBuilder,
+      decoration: decoration,
+      fieldViewBuilder: fieldViewBuilder,
+      optionsViewBuilder: optionsViewBuilder,
+      maxLines: maxLines,
+      minLines: minLines,
+      fadeTextStyle: fadeTextStyle,
+      fadeController: fadeController,
+      typeAutoComplete: typeAutoComplete,
+      displayStringForOption: displayStringForOption,
+      onSelected: onSelected,
+      optionsMaxHeight: optionsMaxHeight,
+      textEditingController: textEditingController,
+      focusNode: focusNode,
+      optionsViewOpenDirection: optionsViewOpenDirection,
+      inlineFadeController: inlineFadeController,
+      optionsGeneration: optionsGeneration,
+    );
+  }
+
+  RawFadeAutoComplete._({
+    super.key,
     required super.optionsViewOpenDirection,
+    required GlobalKey rawKey,
+    BoxDecoration? optionsBoxDecorations,
+    required FutureOr<Iterable<T>> Function(TextEditingValue textEditingValue)
+    optionsBuilder,
+    required InputDecoration? decoration,
+    required TextFormField Function(
+      BuildContext context,
+      TextEditingController controller,
+      FocusNode focusNode,
+      void Function() onFieldSubmitted,
+      InputDecoration? decoration,
+      int? maxLines,
+      int? minLines,
+    )
+    fieldViewBuilder,
+    Widget Function(BuildContext context, T option)? optionsViewBuilder,
+    int? maxLines = 1,
+    int? minLines,
+    required TextStyle fadeTextStyle,
+    required TextEditingController fadeController,
+    required TypeAutoComplete typeAutoComplete,
+    required AutocompleteOptionToString<T> displayStringForOption,
+    required AutocompleteOnSelected<T> onSelected,
+    required double optionsMaxHeight,
+    required TextEditingController textEditingController,
+    required FocusNode focusNode,
+    required FadeInlineEditingController<T>? inlineFadeController,
+    required List<int> optionsGeneration,
   }) : super(
+         displayStringForOption: (Object value) =>
+             displayStringForOption(value as T),
+         onSelected: (Object value) => onSelected(value as T),
+         textEditingController: textEditingController,
+         focusNode: focusNode,
          optionsBuilder: (textEditingValue) async {
-           final optionResult = await optionsBuilder(textEditingValue);
-           if (optionResult.isEmpty) {
+           final int generation = ++optionsGeneration[0];
+           final Iterable<T> built = await optionsBuilder(textEditingValue);
+           final List<T> optionList = built is List<T>
+               ? built
+               : built.toList(growable: false);
+           if (inlineFadeController != null) {
+             if (typeAutoComplete == TypeAutoComplete.fade ||
+                 (typeAutoComplete == TypeAutoComplete.both &&
+                     optionList.isNotEmpty)) {
+               inlineFadeController.applyOptions(
+                 optionList,
+                 generation: generation,
+               );
+             }
+           }
+           if (optionList.isEmpty) {
              fadeController.clear();
            } else {
-             fadeController.text = displayStringForOption(optionResult.first);
+             fadeController.text = displayStringForOption(optionList.first);
            }
-
-           return optionResult;
+           return optionList;
          },
          fieldViewBuilder: (context, controller, focusNode, onFieldSubmitted) {
-           return Stack(
-             key: rawKey,
-             children: [
-               Offstage(
-                 offstage: typeAutoComplete == TypeAutoComplete.floating,
-                 child: TextFormField(
-                   controller: fadeController,
-                   decoration: decoration,
-                   readOnly: true,
-                   style: fadeTextStyle,
-                   maxLines: maxLines,
-                   minLines: minLines,
-                 ),
-               ),
-               fieldViewBuilder(
-                 context,
-                 controller,
-                 focusNode,
-                 () {
-                   controller.text = fadeController.text;
-                   onFieldSubmitted();
-                 },
-                 decoration,
-                 maxLines,
-                 minLines,
-               ),
-             ],
+           void handleSubmitted() {
+             final FadeInlineEditingController<T>? inline =
+                 inlineFadeController;
+             if (inline != null &&
+                 typeAutoComplete == TypeAutoComplete.fade &&
+                 inline.hasVisibleRemainder &&
+                 inline.suggestionOption != null) {
+               final T option = inline.suggestionOption!;
+               if (inline.completeVisibleSuggestion()) {
+                 onSelected(option);
+                 return;
+               }
+             }
+             onFieldSubmitted();
+           }
+
+           final Widget field = fieldViewBuilder(
+             context,
+             controller,
+             focusNode,
+             handleSubmitted,
+             decoration,
+             maxLines,
+             minLines,
            );
+
+           Widget wrapField(Widget child) {
+             if (inlineFadeController == null) {
+               return child;
+             }
+             return ListenableBuilder(
+               listenable: controller,
+               builder: (BuildContext context, Widget? _) => Semantics(
+                 textField: true,
+                 focusable: true,
+                 focused: focusNode.hasFocus,
+                 value: controller.text,
+                 onTap: () => focusNode.requestFocus(),
+                 child: ExcludeSemantics(child: child),
+               ),
+             );
+           }
+
+           return KeyedSubtree(key: rawKey, child: wrapField(field));
          },
          optionsViewBuilder: (context, onSelect, options) {
-           Future.delayed(Duration.zero, () {
-             fadeController.text = displayStringForOption(options.first);
-           });
+           if (options.isNotEmpty) {
+             SchedulerBinding.instance.addPostFrameCallback((_) {
+               fadeController.text = displayStringForOption(options.first as T);
+             }, debugLabel: 'RawFadeAutoComplete.seedFadeController');
+           }
 
            return switch (typeAutoComplete) {
              TypeAutoComplete.fade => const SizedBox.shrink(),
-             _ => AutoCompletePlusOptions(
+             _ => AutoCompletePlusOptions<T>(
                displayStringForOption: displayStringForOption,
-               onSelected: onSelect,
-               options: options,
+               onSelected: (T option) => onSelect(option),
+               options: options.cast<T>(),
                maxOptionsHeight: optionsMaxHeight,
                fadeController: fadeController,
                optionsBoxDecorations: optionsBoxDecorations,
                rawKey: rawKey,
                optionsViewOpenDirection: optionsViewOpenDirection,
+               inlineFadeController: inlineFadeController,
                optionsViewBuilder:
                    optionsViewBuilder as Widget Function(BuildContext, Object)?,
              ),
@@ -262,11 +515,13 @@ class AutoCompletePlusOptions<T extends Object> extends StatelessWidget {
     required this.optionsViewOpenDirection,
     this.optionsBoxDecorations,
     this.optionsViewBuilder,
+    this.inlineFadeController,
   });
   final BoxDecoration? optionsBoxDecorations;
   final GlobalKey rawKey;
   final OptionsViewOpenDirection optionsViewOpenDirection;
   final TextEditingController fadeController;
+  final FadeInlineEditingController<T>? inlineFadeController;
 
   final AutocompleteOptionToString<T> displayStringForOption;
 
@@ -309,6 +564,7 @@ class AutoCompletePlusOptions<T extends Object> extends StatelessWidget {
                       ) {
                         Scrollable.ensureVisible(context, alignment: 0.5);
                         fadeController.text = displayStringForOption(option);
+                        inlineFadeController?.applyHighlightedOption(option);
                       }, debugLabel: 'AutoCompletePlusOptions.ensureVisible');
                     }
                     return optionsViewBuilder?.call(context, option) ??

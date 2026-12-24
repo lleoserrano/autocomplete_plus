@@ -31,9 +31,6 @@ List<TextFormField> _allFields(WidgetTester tester) =>
 
 TextFormField _mainField(WidgetTester tester) => _allFields(tester).last;
 
-TextFormField _fadeOverlayField(WidgetTester tester) =>
-    _allFields(tester).first;
-
 Future<void> _enterText(WidgetTester tester, String text) async {
   final field = find.byWidget(_mainField(tester));
   await tester.enterText(field, text);
@@ -133,7 +130,12 @@ void main() {
         ),
       );
       await _enterText(tester, 'ap');
-      expect(_fadeOverlayField(tester).controller!.text, 'apple');
+      expect(find.byType(TextFormField), findsOneWidget);
+      expect(_mainField(tester).controller!.text, 'ap');
+      final inline =
+          _mainField(tester).controller! as FadeInlineEditingController<String>;
+      expect(inline.hasVisibleRemainder, isTrue);
+      expect(inline.suggestionText, 'apple');
     });
 
     testWidgets('no match clears fade suggestion', (tester) async {
@@ -145,7 +147,10 @@ void main() {
         ),
       );
       await _enterText(tester, 'zzz');
-      expect(_fadeOverlayField(tester).controller!.text, isEmpty);
+      expect(_mainField(tester).controller!.text, 'zzz');
+      final inline =
+          _mainField(tester).controller! as FadeInlineEditingController<String>;
+      expect(inline.hasVisibleRemainder, isFalse);
     });
 
     testWidgets('Enter with suggestion fills text and calls onSelected once', (
@@ -171,23 +176,19 @@ void main() {
       expect(value, 'apple');
     });
 
-    // ACP-2 defect: Enter with no suggestion must not clear typed text.
-    testWidgets(
-      'ACP-2 defect: Enter without suggestion clears typed text today',
-      (tester) async {
-        await _pumpField(
-          tester,
-          AutoCompletePlus<String>.fade(
-            optionsBuilder: syncOptions,
-            fadeTextStyle: const TextStyle(color: Colors.grey),
-          ),
-        );
-        await _enterText(tester, 'zzz');
-        await tester.testTextInput.receiveAction(TextInputAction.done);
-        await tester.pump();
-        expect(_mainField(tester).controller!.text, isEmpty);
-      },
-    );
+    testWidgets('Enter without suggestion keeps typed text', (tester) async {
+      await _pumpField(
+        tester,
+        AutoCompletePlus<String>.fade(
+          optionsBuilder: syncOptions,
+          fadeTextStyle: const TextStyle(color: Colors.grey),
+        ),
+      );
+      await _enterText(tester, 'zzz');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(_mainField(tester).controller!.text, 'zzz');
+    });
   });
 
   group('AutoCompletePlus.floating', () {
@@ -245,18 +246,17 @@ void main() {
       expect(selected, 1);
     });
 
-    testWidgets(
-      'ACP-2 defect: Enter without suggestion clears typed text today',
-      (tester) async {
-        await _pumpField(
-          tester,
-          AutoCompletePlus<String>.floating(optionsBuilder: syncOptions),
-        );
-        await _enterText(tester, 'zzz');
-        await _submitField(tester);
-        expect(_mainField(tester).controller!.text, isEmpty);
-      },
-    );
+    testWidgets('Enter without suggestion keeps typed text when list closed', (
+      tester,
+    ) async {
+      await _pumpField(
+        tester,
+        AutoCompletePlus<String>.floating(optionsBuilder: syncOptions),
+      );
+      await _enterText(tester, 'zzz');
+      await _submitField(tester);
+      expect(_mainField(tester).controller!.text, 'zzz');
+    });
   });
 
   group('AutoCompletePlus.fadeAndFloating', () {
@@ -272,21 +272,18 @@ void main() {
       expect(find.text('apple'), findsWidgets);
     });
 
-    testWidgets(
-      'ACP-2 defect: Enter without suggestion clears typed text today',
-      (tester) async {
-        await _pumpField(
-          tester,
-          AutoCompletePlus<String>.fadeAndFloating(
-            optionsBuilder: syncOptions,
-            fadeTextStyle: const TextStyle(color: Colors.grey),
-          ),
-        );
-        await _enterText(tester, 'zzz');
-        await _submitField(tester);
-        expect(_mainField(tester).controller!.text, isEmpty);
-      },
-    );
+    testWidgets('Enter without suggestion keeps typed text', (tester) async {
+      await _pumpField(
+        tester,
+        AutoCompletePlus<String>.fadeAndFloating(
+          optionsBuilder: syncOptions,
+          fadeTextStyle: const TextStyle(color: Colors.grey),
+        ),
+      );
+      await _enterText(tester, 'zzz');
+      await _submitField(tester);
+      expect(_mainField(tester).controller!.text, 'zzz');
+    });
   });
 
   group('displayStringForOption with non-String T', () {
